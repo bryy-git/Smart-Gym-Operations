@@ -3,7 +3,6 @@
 @section('title', $equipment->equipment_name)
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'equipment.index') }}">Equipment</a> / {{ $equipment->equipment_name }}</p>
 <div class="page-heading">
     <h1>{{ $equipment->equipment_name }}</h1>
     <a class="button secondary" href="{{ route($routePrefix.'equipment.edit', $equipment) }}">Edit equipment</a>
@@ -12,7 +11,7 @@
 <section class="card">
     <dl>
         <dt>Status</dt><dd>{{ $equipment->equipment_status }}</dd>
-        <dt>Description</dt><dd>{{ $equipment->description ?? '&#8212;' }}</dd>
+        <dt>Description</dt><dd>{{ filled($equipment->description) ? $equipment->description : 'N/A' }}</dd>
         <dt>Usage since last resolved maintenance</dt><dd>{{ $usageSinceMaintenance }}</dd>
         <dt>Usage threshold</dt><dd>{{ $equipment->usage_threshold ?? 'Not set' }}</dd>
     </dl>

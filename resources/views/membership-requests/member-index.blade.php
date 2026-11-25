@@ -17,10 +17,10 @@
                     <tr>
                         <td>{{ $membershipRequest->request_type }}</td>
                         <td>{{ $membershipRequest->plan?->plan_name ?? 'Unavailable' }}</td>
-                        <td>{{ $membershipRequest->request_reason ?? '&#8212;' }}</td>
+                        <td>{{ filled($membershipRequest->request_reason) ? $membershipRequest->request_reason : 'N/A' }}</td>
                         <td>{{ $membershipRequest->requested_at->format('M j, Y g:i A') }}</td>
                         <td>{{ $membershipRequest->request_status }}</td>
-                        <td>{{ $membershipRequest->decision_reason ?? '&#8212;' }}</td>
+                        <td>{{ filled($membershipRequest->decision_reason) ? $membershipRequest->decision_reason : 'N/A' }}</td>
                     </tr>
                 @endforeach
                 </tbody>

@@ -18,7 +18,7 @@
                         <td>{{ $payment->membership->plan_name_snapshot }}</td>
                         <td>{{ number_format((float) $payment->amount, 2) }}</td>
                         <td>{{ $payment->payment_method }}</td>
-                        <td>{{ $payment->reference_number ?? '&#8212;' }}</td>
+                        <td>{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</td>
                         <td><a href="{{ route('member.payments.show', $payment) }}">Details</a> &middot; <a href="{{ route('member.payments.receipt', $payment) }}">Receipt</a></td>
                     </tr>
                 @endforeach

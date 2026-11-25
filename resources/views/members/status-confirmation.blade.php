@@ -2,12 +2,10 @@
 
 @section('title', 'Confirm Status Change')
 
+@section('breadcrumb-parent-label', trim($member->first_name.' '.$member->last_name))
+@section('breadcrumb-parent-url', route($routePrefix.'members.show', $member))
+
 @section('content')
-<p class="breadcrumb">
-    <a href="{{ route($routePrefix.'members.index') }}">Members</a> /
-    <a href="{{ route($routePrefix.'members.show', $member) }}">{{ $member->first_name }} {{ $member->last_name }}</a> /
-    Confirm status change
-</p>
 <h1>Confirm {{ $targetStatus === 'Inactive' ? 'Deactivation' : 'Reactivation' }}</h1>
 <section class="card">
     @if ($statusesMismatch)

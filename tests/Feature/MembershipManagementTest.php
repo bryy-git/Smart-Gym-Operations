@@ -124,7 +124,8 @@ class MembershipManagementTest extends BaseTestCase
         $this->actingAs($staff)
             ->get('/staff/membership-plans')
             ->assertOk()
-            ->assertSee('Membership Plans');
+            ->assertSee('Membership Plans')
+            ->assertSee('No membership plans have been added yet.');
 
         $this->post('/staff/membership-plans', [
             'plan_name' => 'Monthly',
@@ -134,6 +135,12 @@ class MembershipManagementTest extends BaseTestCase
         ])->assertRedirect(route('staff.membership-plans.index'));
 
         $plan = MembershipPlan::query()->firstOrFail();
+        $this->get(route('staff.membership-plans.index', ['status' => 'Active']))
+            ->assertOk()
+            ->assertViewHas('planCounts', fn ($counts): bool => (int) $counts->get('Active') === 1)
+            ->assertSee('1 plan found')
+            ->assertSee('&#8369;1,250.00', false)
+            ->assertSee('data-confirm-title="Deactivate membership plan?"', false);
         $historicalMembership = $this->makeMembership(
             $this->makeMember($memberUser),
             $plan,
@@ -162,6 +169,9 @@ class MembershipManagementTest extends BaseTestCase
         ])->assertRedirect(route('staff.membership-plans.index'));
 
         $this->assertSame('Inactive', $plan->fresh()->plan_status);
+        $this->get(route('staff.membership-plans.index', ['status' => 'Active']))
+            ->assertOk()
+            ->assertSee('No membership plans match this filter.');
         $this->actingAs($memberUser)
             ->get('/staff/membership-plans')
             ->assertForbidden();
@@ -323,25 +333,83 @@ class MembershipManagementTest extends BaseTestCase
             ->assertSessionHasErrors('membership_id');
     }
 
+    public function test_member_can_request_and_staff_can_approve_renewal_after_a_scheduled_term(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-25 12:00:00'));
+        $reviewer = $this->makeUser('Staff', 'staff@example.test');
+        $user = $this->makeUser('Member', 'member@example.test');
+        $member = $this->makeMember($user);
+        $plan = $this->makePlan('Monthly', 'Active', 30, '1200.00');
+        $current = $this->makeMembership($member, $plan, '2026-11-23', '2026-12-22');
+        $scheduled = $this->makeMembership($member, $plan, '2026-12-23', '2027-01-21');
+
+        $this->actingAs($user)->get(route('member.memberships.index'))
+            ->assertOk()
+            ->assertSee('action="'.route('member.memberships.renew', $scheduled).'"', false)
+            ->assertSee('Jan 22, 2027');
+
+        $this->from(route('member.memberships.index'))
+            ->post(route('member.memberships.renew', $current), ['plan_id' => $plan->plan_id])
+            ->assertSessionHasErrors('membership_id');
+
+        $this->post(route('member.memberships.renew', $scheduled), ['plan_id' => $plan->plan_id])
+            ->assertRedirect(route('member.memberships.index'))
+            ->assertSessionHasNoErrors();
+        $request = MembershipRequest::query()->sole();
+        $this->assertSame($scheduled->membership_id, $request->membership_id);
+
+        $this->actingAs($reviewer)
+            ->post(route('staff.membership-requests.approve', $request), ['payment_confirmed' => '1', 'payment_method' => 'Cash'])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $extension = $member->memberships()->orderByDesc('start_date')->firstOrFail();
+        $this->assertSame('Approved', $request->fresh()->request_status);
+        $this->assertSame('2027-01-22', $extension->start_date->toDateString());
+        $this->assertSame('2027-02-20', $extension->end_date->toDateString());
+        $this->assertSame(1, $extension->payments()->count());
+    }
+
     public function test_membership_lists_derive_expired_and_upcoming_statuses_from_dates(): void
     {
         $admin = $this->makeUser('Admin', 'admin@example.test');
         $member = $this->makeMember($this->makeUser('Member', 'member@example.test'));
         $expiredPlan = $this->makePlan('Expired Plan');
+        $currentPlan = $this->makePlan('Current Plan');
         $upcomingPlan = $this->makePlan('Upcoming Plan');
         $this->makeMembership($member, $expiredPlan, '2026-02-01', '2026-03-09');
-        $this->makeMembership($member, $upcomingPlan, '2026-03-11', '2026-04-09');
+        $current = $this->makeMembership($member, $currentPlan, '2026-03-10', '2026-03-10');
+        $upcoming = $this->makeMembership($member, $upcomingPlan, '2026-03-11', '2026-04-09');
+        $this->makeMembership($member, $upcomingPlan, '2026-04-10', '2026-05-09');
+        $this->makeMembership($member, $upcomingPlan, '2026-05-11', '2026-06-09');
         $this->travelTo(Carbon::parse('2026-03-10 12:00:00'));
 
         $this->actingAs($admin)
             ->get(route('admin.memberships.index'))
             ->assertOk()
-            ->assertSee('Expired Plan')
-            ->assertSee('Upcoming Plan')
-            ->assertSee('Upcoming');
+            ->assertViewHas('activeMembershipCount', 1)
+            ->assertViewHas('upcomingMembershipCount', 3)
+            ->assertViewHas('expiringMembershipCount', 0)
+            ->assertViewHas('memberships', fn ($memberships): bool => $memberships->total() === 1
+                && $memberships->items()[0]['term']->is($current)
+                && $memberships->items()[0]['end']->toDateString() === '2026-05-09')
+            ->assertSee('1 member')
+            ->assertSee('Expires on')
+            ->assertSee('datetime="2026-05-09">May 9, 2026', false)
+            ->assertSee(route('admin.members.show', $member).'#member-memberships-title');
+
+        $this->get(route('admin.members.show', $member))
+            ->assertOk()
+            ->assertSee(route('admin.memberships.show', $current))
+            ->assertSee(route('admin.memberships.show', $upcoming));
+
+        $this->get(route('admin.memberships.index', ['status' => 'Expiring']))
+            ->assertOk()
+            ->assertSee('No memberships match this filter.');
 
         $this->get(route('admin.memberships.index', ['status' => 'Expired']))
             ->assertOk()
+            ->assertSee('Expired on')
             ->assertSee('Expired Plan')
             ->assertDontSee('Upcoming Plan');
 
@@ -477,6 +545,41 @@ class MembershipManagementTest extends BaseTestCase
         $this->get(route('staff.memberships.index'))
             ->assertOk()
             ->assertSee('Staff Plan');
+    }
+
+    public function test_paid_assignment_renews_the_selected_members_latest_term_only_once(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-25 12:00:00'));
+        $staff = $this->makeUser('Staff', 'staff@example.test');
+        $member = $this->makeMember($this->makeUser('Member', 'payer@example.test'));
+        $other = $this->makeMember($this->makeUser('Member', 'other@example.test'));
+        $plan = $this->makePlan('Monthly', 'Active', 30, '1200.00');
+        $this->makeMembership($member, $plan, '2026-11-23', '2026-12-22');
+        $scheduled = $this->makeMembership($member, $plan, '2026-12-23', '2027-01-21');
+        $this->makeMembership($other, $plan, '2026-11-01', '2027-01-31');
+
+        $this->actingAs($staff)->get(route('staff.memberships.assign.create'))
+            ->assertOk()
+            ->assertSee('data-assignment-member required', false)
+            ->assertSee('value="'.$member->member_id.'" data-latest-membership="'.$scheduled->membership_id.'"', false)
+            ->assertDontSee('Membership to reactivate');
+
+        $payment = [
+            'member_id' => $member->member_id,
+            'expected_membership_id' => $scheduled->membership_id,
+            'plan_id' => $plan->plan_id,
+            'payment_confirmed' => '1',
+            'payment_method' => 'Cash',
+        ];
+        $this->post(route('staff.memberships.assign'), $payment)->assertRedirect()->assertSessionHasNoErrors();
+
+        $extension = Payment::query()->sole()->membership;
+        $this->assertSame($member->member_id, $extension->member_id);
+        $this->assertSame('2027-01-22', $extension->start_date->toDateString());
+        $this->assertSame('2027-02-20', $extension->end_date->toDateString());
+
+        $this->post(route('staff.memberships.assign'), $payment)->assertSessionHasErrors('member_id');
+        $this->assertDatabaseCount('payments', 1);
     }
 
     public function test_rejecting_request_does_not_create_membership_or_payment(): void

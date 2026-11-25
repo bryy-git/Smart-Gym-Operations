@@ -2,8 +2,10 @@
 
 @section('title', 'Equipment Usage')
 
+@section('breadcrumb-parent-label', $equipment->equipment_name)
+@section('breadcrumb-parent-url', route($routePrefix.'equipment.show', $equipment))
+
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'equipment.show', $equipment) }}">{{ $equipment->equipment_name }}</a> / Usage history</p>
 <h1>Usage history: {{ $equipment->equipment_name }}</h1>
 <section class="card">
     <h2>Record usage</h2>
@@ -39,7 +41,7 @@
                         <td>{{ $record->usage_date->format('M j, Y') }}</td>
                         <td>{{ $record->usage_count }}</td>
                         <td>{{ $record->recorder->first_name }} {{ $record->recorder->last_name }}</td>
-                        <td>{{ $record->notes ?? '&#8212;' }}</td>
+                        <td>{{ filled($record->notes) ? $record->notes : 'N/A' }}</td>
                     </tr>
                 @endforeach
                 </tbody>

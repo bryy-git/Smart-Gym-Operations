@@ -138,24 +138,16 @@
     </section>
 
     <section class="landing-section">
-        <div class="landing-container cta-panel">
-            <div>
-                <span class="eyebrow">Your next step</span>
-                <h2>Ready to start your fitness journey?</h2>
-                <p>Sign in to your SmartGym account to explore membership plans and manage your requests.</p>
-            </div>
-            <a class="button" href="{{ route('login') }}">Log in to continue <span aria-hidden="true">&#8599;</span></a>
-        </div>
-    </section>
 
     <section class="landing-section contact-section" id="contact">
-        <div class="landing-container contact-row">
-            <div>
-                <span class="eyebrow">Contact</span>
-                <h2>We&#8217;re here to help.</h2>
-                <p>For assistance, sign in to your account or contact your gym team directly.</p>
+        <div class="landing-container contact-layout">
+            <div class="contact-intro"><span class="eyebrow">Contact</span><h2>We&#8217;re here to <span>help.</span></h2><div class="contact-intro-copy"><p>Questions about memberships, training or schedules?</p><p>Drop by, give us a call, or send a message.</p><span class="contact-hours">&mdash;come train with us</span></div></div>
+            <div class="contact-details">
+                <article class="contact-detail-item"><span class="contact-detail-icon">⌖</span><span class="eyebrow">Visit us</span><strong>{{ $gymInformation['gym_address'] ?? 'Gym address coming soon.' }}</strong>@if (!empty($gymInformation['gym_maps_url']))<a href="{{ $gymInformation['gym_maps_url'] }}" target="_blank" rel="noopener">Get directions &nearr;</a>@endif</article>
+                <article class="contact-detail-item"><span class="contact-detail-icon">⌕</span><span class="eyebrow">Call us</span><strong>{{ $gymInformation['gym_phone'] ?? 'Contact number coming soon.' }}</strong>@if (!empty($gymInformation['gym_phone']))<a href="tel:{{ $gymInformation['gym_phone'] }}">Call now &nearr;</a>@endif</article>
+                <article class="contact-detail-item"><span class="contact-detail-icon">&#9993;</span><span class="eyebrow">Email us</span><strong>{{ $gymInformation['gym_email'] ?? 'Gym email coming soon.' }}</strong>@if (!empty($gymInformation['gym_email']))<a href="mailto:{{ $gymInformation['gym_email'] }}">Send an email &nearr;</a>@endif</article>
             </div>
-            <a class="text-link" href="{{ route('login') }}">Go to login <span aria-hidden="true">&rarr;</span></a>
+            @if (!empty($gymInformation['gym_maps_url']))<div class="contact-map"><iframe title="Gym location map" src="https://www.google.com/maps?q={{ urlencode($gymInformation['gym_address'] ?? '') }}&output=embed" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe><a class="map-overlay-link" href="{{ $gymInformation['gym_maps_url'] }}" target="_blank" rel="noopener">Open in Google Maps &nearr;</a></div>@endif
         </div>
     </section>
 </main>

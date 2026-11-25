@@ -3,107 +3,132 @@
 @section('title', 'Members')
 
 @section('content')
-<p class="breadcrumb">{{ ucfirst(trim($routePrefix, '.')) }} / Members</p>
-<div class="page-heading">
-    <div>
-        <h1>Members</h1>
-        <p>Manage member profiles and their accounts.</p>
-    </div>
-    <a class="button" href="{{ route($routePrefix.'members.create') }}">Add Member</a>
-</div>
+<div class="record-directory">
+    <header class="record-directory-heading">
+        <div>
+            <h1>Members</h1>
+            <p>Manage member profiles and their accounts.</p>
+        </div>
+        <a class="record-directory-button record-directory-primary" href="{{ route($routePrefix.'members.create') }}">Add member</a>
+    </header>
 
-<section class="admin-record-summary" aria-label="Member overview">
-    <div><span>Total members</span><strong>{{ $totalMemberCount }}</strong></div>
-    <div><span>Active members</span><strong>{{ $activeMemberCount }}</strong></div>
-    <div><span>Inactive members</span><strong>{{ $inactiveMemberCount }}</strong></div>
-</section>
+    <dl class="record-directory-summary" aria-label="Member overview">
+        <div><dt>Total members</dt><dd>{{ number_format($totalMemberCount) }}</dd></div>
+        <div><dt>Active members</dt><dd>{{ number_format($activeMemberCount) }}</dd></div>
+        <div><dt>Inactive members</dt><dd>{{ number_format($inactiveMemberCount) }}</dd></div>
+    </dl>
 
-<section class="card" aria-label="Member search and filters">
-    <form class="filters" id="member-filters" method="GET" action="{{ route($routePrefix.'members.index') }}">
-        <label for="search">Search</label>
-        <input id="search" name="search" type="search" value="{{ $search }}" placeholder="Name or email">
-        <label for="status">Member Status</label>
-        <select id="status" name="status">
-            <option value="" @selected($status === '')>All</option>
-            <option value="Active" @selected($status === 'Active')>Active</option>
-            <option value="Inactive" @selected($status === 'Inactive')>Inactive</option>
-        </select>
-        <button type="submit">Apply</button>
-        @if ($hasFilters)
-            <a class="button secondary" href="{{ route($routePrefix.'members.index') }}">Clear filters</a>
-        @endif
-    </form>
-    <p id="members-loading" class="muted" role="status" hidden>Loading members...</p>
-</section>
+    <section class="record-directory-panel" aria-labelledby="members-list-heading">
+        <div class="record-directory-toolbar">
+            <div class="record-directory-list-heading">
+                <h2 id="members-list-heading">Member directory</h2>
+                <span>{{ number_format($members->total()) }} {{ Str::plural('member', $members->total()) }}{{ $hasFilters ? ' found' : '' }}</span>
+            </div>
+            <form class="record-directory-filters js-loading-form" method="GET" action="{{ route($routePrefix.'members.index') }}" aria-label="Filter members">
+                <div class="record-directory-search">
+                    <label for="search">Search</label>
+                    <input id="search" name="search" type="search" value="{{ $search }}" placeholder="Name or email">
+                </div>
+                <div>
+                    <label for="status">Member status</label>
+                    <select id="status" name="status">
+                        <option value="" @selected($status === '')>All statuses</option>
+                        <option value="Active" @selected($status === 'Active')>Active</option>
+                        <option value="Inactive" @selected($status === 'Inactive')>Inactive</option>
+                    </select>
+                </div>
+                <div class="record-directory-filter-actions">
+                    <button class="record-directory-button" type="submit" data-loading-label="Filtering...">Apply filters</button>
+                    @if ($hasFilters)
+                        <a href="{{ route($routePrefix.'members.index') }}">Clear filters</a>
+                    @endif
+                </div>
+            </form>
+        </div>
 
-<section class="card">
-    @if ($members->isEmpty())
-        @if ($hasFilters)
-            <p>No search results. Try changing or clearing the filters.</p>
+        @if ($members->isEmpty())
+            <div class="record-directory-empty">
+                @if ($members->total() > 0)
+                    <p><strong>No members on this page.</strong></p>
+                    <a href="{{ $members->url(1) }}">Go to the first page</a>
+                @elseif ($hasFilters)
+                    <p><strong>No search results.</strong></p>
+                    <p>Try a different name, email, or status.</p>
+                @else
+                    <p><strong>No members have been added yet.</strong></p>
+                    <a href="{{ route($routePrefix.'members.create') }}">Add your first member</a>
+                @endif
+            </div>
         @else
-            <p>No members have been added yet.</p>
-        @endif
-    @else
-        <div class="table-scroll">
-            <table>
-                <thead>
-                <tr>
-                    <th scope="col">Member Name</th>
-                    <th scope="col">Email</th>
-                    <th scope="col">Phone Number</th>
-                    <th scope="col">Member Status</th>
-                    <th scope="col">User Account Status</th>
-                    <th scope="col">Registration Date</th>
-                    <th scope="col">Actions</th>
-                </tr>
-                </thead>
-                <tbody>
-                @foreach ($members as $member)
-                    @php
-                        $statusMismatch = !(
-                            ($member->member_status === 'Active' && $member->user->account_status === 'Active')
-                            || ($member->member_status === 'Inactive' && $member->user->account_status === 'Disabled')
-                        );
-                    @endphp
-                    <tr>
-                        <td>
-                            <a href="{{ route($routePrefix.'members.show', $member) }}">
-                                {{ $member->first_name }} {{ $member->last_name }}
-                            </a>
-                            @if ($statusMismatch)
-                                <div class="warning" role="status">Member and user account statuses do not match.</div>
-                            @endif
-                        </td>
-                        <td>{{ $member->user->email }}</td>
-                        <td>{{ $member->phone }}</td>
-                        <td><span class="status admin-status-badge admin-status-badge--{{ strtolower($member->member_status) }}">{{ $member->member_status }}</span></td>
-                        <td><span class="status admin-status-badge admin-status-badge--{{ strtolower($member->user->account_status) }}">{{ $member->user->account_status }}</span></td>
-                        <td>{{ $member->created_at?->format('M j, Y') ?? '&#8212;' }}</td>
-                        <td>
-                            <div class="actions">
-                                <a href="{{ route($routePrefix.'members.show', $member) }}">View</a>
-                                <a href="{{ route($routePrefix.'members.edit', $member) }}">Edit</a>
-                                @if ($member->member_status !== 'Inactive' || $member->user->account_status !== 'Disabled')
-                                    <a href="{{ route($routePrefix.'members.status.confirm', [$member, 'Inactive']) }}">Deactivate</a>
-                                @endif
-                                @if ($member->member_status !== 'Active' || $member->user->account_status !== 'Active')
-                                    <a href="{{ route($routePrefix.'members.status.confirm', [$member, 'Active']) }}">Reactivate</a>
-                                @endif
-                            </div>
-                        </td>
+            <table class="record-directory-table" role="table" aria-labelledby="members-list-heading">
+                <thead role="rowgroup">
+                    <tr role="row">
+                        <th scope="col" role="columnheader">Member</th>
+                        <th scope="col" role="columnheader">Phone</th>
+                        <th scope="col" role="columnheader">Member status</th>
+                        <th scope="col" role="columnheader">Account status</th>
+                        <th scope="col" role="columnheader">Joined</th>
+                        <th scope="col" role="columnheader">Actions</th>
                     </tr>
-                @endforeach
+                </thead>
+                <tbody role="rowgroup">
+                    @foreach ($members as $member)
+                        @php
+                            $name = trim($member->first_name.' '.$member->last_name);
+                            $memberStatus = $member->member_status;
+                            $accountStatus = $member->user->account_status;
+                            $canDeactivate = $memberStatus !== 'Inactive' || $accountStatus !== 'Disabled';
+                            $canReactivate = $memberStatus !== 'Active' || $accountStatus !== 'Active';
+                        @endphp
+                        <tr role="row">
+                            <th scope="row" role="rowheader" class="record-directory-identity">
+                                <a href="{{ route($routePrefix.'members.show', $member) }}">{{ $name }}</a>
+                                <span>{{ $member->user->email }}</span>
+                                @if ($canDeactivate && $canReactivate)
+                                    <p class="record-directory-warning">Member and user account statuses do not match.</p>
+                                @endif
+                            </th>
+                            <td role="cell">
+                                <span class="record-directory-mobile-label" aria-hidden="true">Phone</span>
+                                {{ $member->phone ?: 'N/A' }}
+                            </td>
+                            <td role="cell">
+                                <span class="record-directory-mobile-label" aria-hidden="true">Member status</span>
+                                <span @class(['record-directory-status', 'record-directory-status-active' => $memberStatus === 'Active'])>{{ $memberStatus }}</span>
+                            </td>
+                            <td role="cell">
+                                <span class="record-directory-mobile-label" aria-hidden="true">Account status</span>
+                                <span @class(['record-directory-status', 'record-directory-status-active' => $accountStatus === 'Active'])>{{ $accountStatus }}</span>
+                            </td>
+                            <td role="cell">
+                                <span class="record-directory-mobile-label" aria-hidden="true">Joined</span>
+                                @if ($member->created_at)
+                                    <time datetime="{{ $member->created_at->toDateString() }}">{{ $member->created_at->format('M j, Y') }}</time>
+                                @else
+                                    <span aria-label="Registration date unavailable">N/A</span>
+                                @endif
+                            </td>
+                            <td role="cell" class="record-directory-row-actions">
+                                <div>
+                                    <a href="{{ route($routePrefix.'members.show', $member) }}" aria-label="View {{ $name }}">View</a>
+                                    <a href="{{ route($routePrefix.'members.edit', $member) }}" aria-label="Edit {{ $name }}">Edit</a>
+                                    @if ($canDeactivate)
+                                        <a href="{{ route($routePrefix.'members.status.confirm', [$member, 'Inactive']) }}" aria-label="Deactivate {{ $name }}">Deactivate</a>
+                                    @endif
+                                    @if ($canReactivate)
+                                        <a href="{{ route($routePrefix.'members.status.confirm', [$member, 'Active']) }}" aria-label="Reactivate {{ $name }}">Reactivate</a>
+                                    @endif
+                                </div>
+                            </td>
+                        </tr>
+                    @endforeach
                 </tbody>
             </table>
-        </div>
-        <div class="pagination">{{ $members->links() }}</div>
-    @endif
-</section>
-<script>
-    document.getElementById('member-filters')?.addEventListener('submit', function () {
-        document.getElementById('members-loading').hidden = false;
-    });
-</script>
+
+            @if ($members->hasPages())
+                <div class="record-directory-pagination">{{ $members->links() }}</div>
+            @endif
+        @endif
+    </section>
+</div>
 @endsection
-
-

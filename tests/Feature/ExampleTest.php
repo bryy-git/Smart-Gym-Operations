@@ -13,6 +13,11 @@ class ExampleTest extends TestCase
     {
         parent::setUp();
 
+        Schema::create('system_settings', function (Blueprint $table): void {
+            $table->string('setting_key')->primary();
+            $table->text('setting_value')->nullable();
+        });
+
         Schema::create('membership_plans', function (Blueprint $table): void {
             $table->bigIncrements('plan_id');
             $table->string('plan_name', 120);

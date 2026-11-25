@@ -1,0 +1,238 @@
+.admin-overview {
+    --overview-surface: #1b1d22;
+    --overview-raised: #22262c;
+    --overview-border: #363c45;
+    --overview-text: #f4f6f8;
+    --overview-muted: #b2bac5;
+    --overview-accent: #f5f5f5;
+    --overview-alert: #ffd087;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    color: var(--overview-text);
+    color-scheme: dark;
+}
+
+.admin-overview :is(h1, h2, h3, p, dl, dd) { margin: 0; }
+.admin-overview :is(h2, h3) { font-size: 1.08rem; font-weight: 700; line-height: 1.3; }
+.admin-overview :is(a, button, select, input, summary):focus-visible {
+    outline: 2px solid var(--overview-accent);
+    outline-offset: 3px;
+}
+
+.admin-overview-heading,
+.admin-overview-card-heading,
+.admin-overview .admin-overview-chart .admin-chart-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+}
+
+.admin-overview-heading h1 {
+    font-size: clamp(1.75rem, 3.4vw, 2.65rem);
+    line-height: 1.1;
+    font-weight: 760;
+    letter-spacing: -.04em;
+    margin-bottom: .45rem;
+}
+
+.admin-overview-heading time,
+.admin-overview-card-heading > span { font-size: .875rem; color: var(--overview-muted); }
+
+.admin-overview-actions,
+.admin-overview-links {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .55rem;
+}
+
+.admin-overview .admin-overview-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 2.75rem;
+    padding: .45rem .9rem;
+    border: 1px solid var(--overview-border);
+    border-radius: .5rem;
+    background: var(--overview-raised);
+    color: var(--overview-text);
+    font-size: .875rem;
+    font-weight: 650;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.admin-overview .admin-overview-button:hover { border-color: var(--overview-muted); }
+.admin-overview .admin-overview-button--primary { color: #161616; background: var(--overview-accent); border-color: var(--overview-accent); }
+.admin-overview .admin-overview-button--primary:hover { background: #dedede; border-color: #dedede; }
+
+.admin-overview-summary,
+.admin-overview-chart-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+.admin-overview-summary { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+
+.admin-overview-card {
+    min-width: 0;
+    margin: 0;
+    padding: clamp(1rem, 2vw, 1.4rem);
+    border: 1px solid var(--overview-border);
+    border-radius: .85rem;
+    background: var(--overview-surface);
+}
+
+.operations-dashboard .admin-overview .admin-overview-operations .admin-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+    margin: .9rem 0 0;
+}
+
+.operations-dashboard .admin-overview .admin-overview-operations .admin-kpi-card {
+    min-height: 5.4rem;
+    padding: .75rem;
+    gap: .6rem;
+    align-items: center;
+    border: 1px solid var(--overview-border);
+    border-radius: .65rem;
+    background: var(--overview-raised);
+}
+.operations-dashboard .admin-overview .admin-overview-operations .admin-kpi-card:hover { border-color: var(--overview-accent); background: #333333; }
+.admin-overview .admin-kpi-content { min-width: 0; }
+.admin-overview .admin-kpi-content .admin-kpi-label { color: var(--overview-muted); font-size: .82rem; white-space: normal; }
+.operations-dashboard .admin-overview .admin-overview-operations .admin-kpi-content strong {
+    color: var(--overview-text);
+    font-size: clamp(1.4rem, 2.2vw, 1.85rem);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+.operations-dashboard .admin-overview .admin-overview-operations .admin-kpi-icon { width: 2rem; height: 2rem; color: var(--overview-accent); }
+
+.admin-overview-revenue {
+    display: grid;
+    align-content: start;
+    gap: 1rem;
+    background: linear-gradient(135deg, #303030, var(--overview-surface) 68%);
+}
+.admin-overview-amounts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem 1rem; }
+.admin-overview-amounts dt { color: var(--overview-muted); font-size: .82rem; font-weight: 500; }
+.admin-overview-amounts dd { color: var(--overview-text); font-size: 1.03rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-overview-net { grid-column: 1 / -1; padding-bottom: .65rem; border-bottom: 1px solid var(--overview-border); }
+.admin-overview-net dd { color: var(--overview-accent); font-size: clamp(1.8rem, 3.5vw, 2.7rem); line-height: 1.2; letter-spacing: -.03em; }
+.admin-overview-links { gap: .35rem 1.1rem; }
+.admin-overview-links a { display: inline-flex; align-items: center; gap: .25rem; min-height: 2rem; color: var(--overview-accent); font-size: .875rem; text-underline-offset: .2em; }
+
+.admin-overview-attention ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; list-style: none; margin: .85rem 0 0; padding: 0; }
+.admin-overview-attention li + li { margin-top: 0; }
+.admin-overview-attention li a {
+    height: 100%;
+    min-height: 3.3rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: .65rem;
+    padding: .55rem .8rem;
+    border: 1px solid var(--overview-border);
+    border-radius: .55rem;
+    background: var(--overview-raised);
+    color: var(--overview-text);
+    text-decoration: none;
+}
+.admin-overview-attention li a:hover { border-color: var(--overview-alert); }
+.admin-overview-alert-label strong { font-size: .9rem; font-weight: 650; }
+.admin-overview-alert-label small { display: block; color: var(--overview-muted); font-size: .78rem; }
+.admin-overview-alert-count {
+    min-width: 1.6rem;
+    padding: .12rem .45rem;
+    border-radius: 1rem;
+    background: #3e3020;
+    color: var(--overview-alert);
+    font-size: .8rem;
+    font-weight: 750;
+    text-align: center;
+}
+.admin-overview-attention > p, .admin-overview p.admin-overview-empty { margin-top: .85rem; color: var(--overview-muted); font-size: .9rem; }
+
+.admin-overview-trends > h2 { margin-bottom: .75rem; }
+.admin-overview-chart { scroll-margin-top: 1rem; }
+.admin-overview .admin-overview-chart .admin-chart-heading { margin-bottom: .75rem; }
+.admin-overview .admin-chart-heading .admin-date-trigger {
+    max-width: 100%;
+    min-height: 2.75rem;
+    border: 1px solid var(--overview-border);
+    border-radius: .5rem;
+    padding: .4rem .65rem;
+    background: var(--overview-raised);
+    color: var(--overview-text);
+    font-size: .85rem;
+}
+.admin-overview .admin-overview-payment-filter { margin: 0; }
+.admin-overview-payment-period { display: flex; flex-wrap: wrap; gap: .35rem; }
+.operations-dashboard .admin-overview-payment-period button.admin-overview-button {
+    background: var(--overview-raised);
+    color: var(--overview-text);
+    border-color: var(--overview-border);
+}
+.operations-dashboard .admin-overview-payment-period button.admin-overview-button:hover { border-color: var(--overview-muted); }
+.operations-dashboard .admin-overview-payment-period button.admin-overview-button[aria-pressed="true"] {
+    background: #333333;
+    border-color: var(--overview-accent);
+    color: var(--overview-accent);
+}
+.admin-overview .admin-attendance-filter-field { min-width: 0; }
+.admin-overview .admin-attendance-filter :is(label, button, input) { font-size: .85rem; }
+.admin-overview .admin-attendance-filter :is(button, input) { min-height: 2.75rem; }
+.admin-overview .admin-overview-chart .admin-line-chart svg { height: 12.5rem; color: var(--overview-accent); }
+.operations-dashboard .admin-overview .admin-line-chart .admin-chart-line { stroke: var(--overview-accent); }
+.operations-dashboard .admin-overview .admin-line-chart .admin-chart-dot { fill: var(--overview-accent); stroke: var(--overview-surface); }
+.admin-overview .admin-line-chart :is(.admin-attendance-tick, .admin-attendance-dates span, .admin-attendance-axis-title) { color: var(--overview-muted); font-size: .75rem; }
+
+.admin-overview-bars {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .55rem;
+    font-size: .75rem;
+    color: var(--overview-muted);
+    font-variant-numeric: tabular-nums;
+    margin: 1.3rem 0 2rem;
+}
+.admin-overview-bar-axis { display: flex; flex-direction: column; justify-content: space-between; text-align: end; transform: translateY(-.5em); line-height: 1; }
+.admin-overview-bar-plot {
+    display: grid;
+    grid-template-columns: repeat(var(--month-count), minmax(0, 1fr));
+    min-height: 10rem;
+    border-bottom: 1px solid var(--overview-border);
+    background: repeating-linear-gradient(to bottom, var(--overview-border) 0 1px, transparent 1px 25%);
+}
+.admin-overview-bar-column { position: relative; display: flex; justify-content: center; align-items: end; }
+.admin-overview-bar { height: var(--bar-height); width: 64%; max-width: 2.3rem; border-radius: .25rem .25rem 0 0; background: #d4d4d4; }
+.admin-overview-bar-label { position: absolute; top: calc(100% + .35rem); }
+.admin-overview-chart-values { margin-top: .65rem; font-size: .85rem; }
+.admin-overview-chart-values summary { width: fit-content; padding: .35rem 0; cursor: pointer; color: var(--overview-accent); }
+.admin-overview-chart-values dl { margin-top: .35rem; }
+.admin-overview-chart-values dl > div { display: flex; justify-content: space-between; gap: .5rem; padding: .4rem 0; border-top: 1px solid var(--overview-border); }
+.admin-overview-chart-values dt { color: var(--overview-muted); font-weight: 500; }
+.admin-overview-chart-values dd { text-align: end; font-variant-numeric: tabular-nums; }
+
+.admin-overview .admin-overview-activity .admin-empty-state { margin: .7rem 0 0; }
+
+@media (max-width: 1100px) {
+    .admin-overview-chart-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 850px) {
+    .admin-overview-summary { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 600px) {
+    .admin-overview-attention ul { grid-template-columns: minmax(0, 1fr); }
+    .operations-dashboard .admin-overview .admin-overview-operations .admin-kpi-card { flex-direction: column; align-items: flex-start; }
+    .admin-overview .admin-line-chart .admin-attendance-dates span:nth-child(even):not(:last-child),
+    .admin-overview-bar-label--alternate { display: none; }
+    .admin-overview .admin-line-chart .admin-attendance-dates span { width: auto; white-space: nowrap; }
+    .admin-overview .admin-attendance-filter input[type="date"] { max-width: 100%; }
+}

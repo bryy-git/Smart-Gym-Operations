@@ -3,7 +3,6 @@
 @section('title', 'Correct Attendance')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'attendance.index') }}">Attendance</a> / Correct attendance</p>
 <h1>Correct attendance #{{ $attendance->attendance_id }}</h1>
 <section class="card">
     <p>{{ $attendance->member->first_name }} {{ $attendance->member->last_name }} &#8212; {{ $attendance->member->user->email }}</p>

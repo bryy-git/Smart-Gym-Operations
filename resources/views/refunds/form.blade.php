@@ -2,8 +2,10 @@
 
 @section('title', 'Request Refund')
 
+@section('breadcrumb-parent-label', 'Payment #'.$payment->payment_id)
+@section('breadcrumb-parent-url', route('staff.payments.show', $payment))
+
 @section('content')
-<p class="breadcrumb"><a href="{{ route('staff.payments.show', $payment) }}">Payment #{{ $payment->payment_id }}</a> / Request Refund</p>
 <h1>Request Refund</h1>
 <section class="card">
     <dl>

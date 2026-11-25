@@ -40,6 +40,15 @@ class Member extends Model
         return $this->hasMany(Membership::class, 'member_id', 'member_id');
     }
 
+    public function membershipsByRenewalPriority(): HasMany
+    {
+        return $this->memberships()
+            ->orderByRaw('CASE WHEN membership_status = ? AND end_date >= ? THEN 0 ELSE 1 END', ['Active', today()->toDateString()])
+            ->orderByDesc('end_date')
+            ->orderByDesc('start_date')
+            ->orderByDesc('membership_id');
+    }
+
     public function membershipRequests(): HasMany
     {
         return $this->hasMany(MembershipRequest::class, 'member_id', 'member_id');

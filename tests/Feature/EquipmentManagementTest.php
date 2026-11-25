@@ -158,6 +158,8 @@ class EquipmentManagementTest extends TestCase
 
         $this->get(route('staff.equipment.maintenance-history', $equipment))
             ->assertOk()
+            ->assertSee('class="portal-breadcrumb-context" href="'.route('staff.equipment.show', $equipment).'"', false)
+            ->assertDontSee('class="breadcrumb"', false)
             ->assertSee('Motor is making a loud noise');
 
         $this->patch(route('staff.equipment.maintenance.update', [$equipment, $firstRecord]), [

@@ -1,4 +1,5 @@
 import './bootstrap';
+import { initializeAttendanceDatePicker } from './attendance-date-picker';
 
 const initializePasswordToggles = () => {
     document.querySelectorAll('input[type="password"]').forEach((input) => {
@@ -157,6 +158,22 @@ const initializeMobileSidebar = () => {
     });
 };
 
+const initializeSidebarCollapse = () => {
+    document.querySelectorAll('.sidebar-collapse-toggle').forEach((toggle) => {
+        const sidebar = toggle.closest('.brand-sidebar');
+        const shell = toggle.closest('.app-shell');
+        if (!sidebar || !shell) return;
+
+        toggle.addEventListener('click', () => {
+            const collapsed = sidebar.classList.toggle('is-collapsed');
+            shell.classList.toggle('sidebar-is-collapsed', collapsed);
+            toggle.setAttribute('aria-expanded', String(!collapsed));
+            toggle.setAttribute('aria-label', collapsed ? 'Expand sidebar' : 'Collapse sidebar');
+            toggle.title = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+        });
+    });
+};
+
 const initializeMotion = () => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -167,7 +184,7 @@ const initializeMotion = () => {
     document.documentElement.classList.add('motion-ready');
 
     const revealElements = document.querySelectorAll(
-        '.hero-copy, .hero-art, .about-image-wrap, .about-copy, .section-heading, .feature-card, .plan-card, .cta-panel, .contact-row, .admin-area .page-heading, .admin-area .card'
+        '.hero-copy, .hero-art, .about-image-wrap, .about-copy, .section-heading, .feature-card, .plan-card, .cta-panel, .contact-row, .operations-area .page-heading, .operations-area .card'
     );
 
     const observer = new IntersectionObserver((entries, currentObserver) => {
@@ -231,38 +248,6 @@ const initializeFormFeedback = () => {
 };
 
 
-const initializeDashboardFilters = () => {
-    if (document.documentElement.dataset.dashboardFiltersReady === 'true') return;
-    document.documentElement.dataset.dashboardFiltersReady = 'true';
-
-    document.addEventListener('change', async (event) => {
-        const select = event.target.closest('[data-dashboard-filter] select');
-        const section = document.querySelector('#admin-analytics');
-        if (!select || !section) return;
-
-        const form = select.form;
-        const url = new URL(window.location.href);
-        new FormData(form).forEach((value, key) => url.searchParams.set(key, value));
-        section.setAttribute('aria-busy', 'true');
-        section.classList.add('is-refreshing');
-
-        try {
-            const response = await fetch(url, {
-                headers: { 'X-Requested-With': 'XMLHttpRequest', Accept: 'text/html' },
-            });
-            if (!response.ok) throw new Error('Unable to refresh analytics.');
-            const html = await response.text();
-            const updatedSection = new DOMParser().parseFromString(html, 'text/html').querySelector('#admin-analytics');
-            if (!updatedSection) throw new Error('Updated analytics section was not found.');
-            section.replaceWith(updatedSection);
-            window.history.pushState({}, '', url);
-        } catch (error) {
-            form.submit();
-        }
-    });
-};
-
-
 const initializeConfirmationDialogs = () => {
     if (document.documentElement.dataset.confirmationsReady === 'true') return;
     document.documentElement.dataset.confirmationsReady = 'true';
@@ -308,11 +293,19 @@ const initializeConfirmationDialogs = () => {
 
 const initializeApplication = () => {
     initializeConfirmationDialogs();
-    initializeDashboardFilters();
+    initializeAttendanceDatePicker();
     initializePasswordToggles();
     initializeSiteNavigation();
     initializeSidebarAccordions();
     initializeMobileSidebar();
+    initializeSidebarCollapse();
+    const membershipAssignment = document.querySelector('[data-membership-assignment]');
+    const memberSelect = membershipAssignment?.querySelector('[data-assignment-member]');
+    if (memberSelect) {
+        membershipAssignment.addEventListener('submit', () => {
+            membershipAssignment.elements.expected_membership_id.value = memberSelect.selectedOptions[0]?.dataset.latestMembership ?? '';
+        });
+    }
     initializeFormFeedback();
     initializeMotion();
 };

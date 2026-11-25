@@ -3,7 +3,6 @@
 @section('title', 'Operating Hours & Closures')
 
 @section('content')
-<p class="breadcrumb">{{ ucfirst(trim($routePrefix, '.')) }} / Operating Hours</p>
 <h1>Operating Hours</h1>
 <section class="card">
     <div class="table-scroll">

@@ -3,41 +3,29 @@
 @section('title', 'Staff Dashboard')
 
 @section('content')
-    <div class="page-heading">
+    @php
+        $kpis = [
+            ['label' => 'Check-ins today', 'value' => $attendance['checkInsToday'], 'description' => 'Recorded today', 'route' => route('staff.attendance.index'), 'icon' => 'checkin'],
+            ['label' => 'Currently in gym', 'value' => $attendance['currentlyInGym'], 'description' => 'Open attendance sessions', 'route' => route('staff.attendance.index'), 'icon' => 'occupancy'],
+            ['label' => 'Active members', 'value' => $activeMembers, 'description' => 'Active member profiles', 'route' => route('staff.members.index'), 'icon' => 'active'],
+            ['label' => 'Inactive members', 'value' => $inactiveMembers, 'description' => 'Inactive member profiles', 'route' => route('staff.members.index'), 'icon' => 'members'],
+            ['label' => 'Pending membership requests', 'value' => $pendingRequestCount, 'description' => 'Awaiting review', 'route' => route('staff.membership-requests.index'), 'icon' => 'membership'],
+            ['label' => 'Equipment alerts', 'value' => $equipmentAlertCount, 'description' => 'Equipment requiring attention', 'route' => route('staff.equipment.index'), 'icon' => 'equipment'],
+        ];
+    @endphp
+
+    <header class="page-heading admin-page-heading">
         <div>
-            <h1>Staff Dashboard</h1>
-            <p class="muted">Today's attendance and operational work.</p>
+            <p class="admin-dashboard-eyebrow">{{ $attendance['asOf']->format('l, F j, Y') }}</p>
+            <h1>Good day, {{ auth()->user()->first_name ?: 'Staff' }}.</h1>
+            <p>Here’s what needs attention today.</p>
         </div>
-    </div>
+    </header>
 
-    <div class="dashboard-cards">
-        <section class="card dashboard-card">
-            <h2>Check-ins today</h2>
-            <strong>{{ $attendance['checkInsToday'] }}</strong>
-        </section>
-        <section class="card dashboard-card">
-            <h2>Currently in gym</h2>
-            <strong>{{ $attendance['currentlyInGym'] }}</strong>
-        </section>
-        <section class="card dashboard-card">
-            <h2>Active members</h2>
-            <strong>{{ $activeMembers }}</strong>
-        </section>
-        <section class="card dashboard-card">
-            <h2>Inactive members</h2>
-            <strong>{{ $inactiveMembers }}</strong>
-        </section>
-        <section class="card dashboard-card">
-            <h2>Pending membership requests</h2>
-            <strong>{{ $pendingRequestCount }}</strong>
-        </section>
-        <section class="card dashboard-card">
-            <h2>Equipment alerts</h2>
-            <strong>{{ $equipmentAlertCount }}</strong>
-        </section>
-    </div>
+    @include('dashboards.partials.operations-kpis')
 
-    <section class="card">
+    <div class="admin-section admin-operations-grid">
+    <section class="admin-surface staff-dashboard-panel">
         <h2>Gym closure announcements</h2>
         @if ($relevantClosures->isEmpty())
             <p class="muted">There are no upcoming or active closure announcements.</p>
@@ -57,7 +45,7 @@
         <p><a href="{{ route('staff.operating-schedules.index') }}">View weekly hours and all relevant closures</a></p>
     </section>
 
-    <section class="card">
+    <section class="admin-surface staff-dashboard-panel">
         <h2>Today's attendance</h2>
         @if ($recentAttendance->isEmpty())
             <p class="muted">No check-ins recorded today.</p>
@@ -75,8 +63,9 @@
             </ul>
         @endif
     </section>
+    </div>
 
-    <section class="card">
+    <section class="admin-section admin-surface staff-dashboard-panel">
         <h2>Membership requests requiring attention</h2>
         @if ($pendingRequests->isEmpty())
             <p class="muted">There are no pending membership requests.</p>
@@ -100,7 +89,8 @@
         @endif
     </section>
 
-    <section class="card">
+    <div class="admin-section admin-operations-grid">
+    <section class="admin-surface staff-dashboard-panel">
         <h2>Equipment alerts</h2>
         @if ($equipmentAlerts->isEmpty())
             <p class="muted">No equipment currently requires attention.</p>
@@ -118,7 +108,7 @@
         @endif
     </section>
 
-    <section class="card">
+    <section class="admin-surface staff-dashboard-panel">
         <h2>Recently added members</h2>
         @if ($recentMembers->isEmpty())
             <p class="muted">No member profiles are available.</p>
@@ -130,6 +120,7 @@
             </ul>
         @endif
     </section>
+    </div>
 @endsection
 
 

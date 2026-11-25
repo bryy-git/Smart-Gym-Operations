@@ -34,7 +34,7 @@
     <dt>Membership Plan</dt><dd>{{ $payment->membership->plan_name_snapshot }}</dd>
     <dt>Payment Amount</dt><dd>{{ number_format((float) $payment->amount, 2) }}</dd>
     <dt>Payment Method</dt><dd>{{ $payment->payment_method }}</dd>
-    <dt>Reference Number</dt><dd>{{ $payment->reference_number ?? '&#8212;' }}</dd>
+    <dt>Reference Number</dt><dd>{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</dd>
     <dt>Payment Date</dt><dd>{{ $payment->payment_date->format('M j, Y g:i A') }}</dd>
     <dt>Received By</dt><dd>{{ $payment->receiver?->first_name }} {{ $payment->receiver?->last_name }}</dd>
 </dl>

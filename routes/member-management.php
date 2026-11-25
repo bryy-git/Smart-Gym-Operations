@@ -1,0 +1,25 @@
+<?php
+
+use App\Http\Controllers\MemberManagementController;
+use Illuminate\Support\Facades\Route;
+
+foreach (['admin', 'staff'] as $audience) {
+    Route::middleware(['auth', 'active.account', 'role:'.ucfirst($audience)])
+        ->prefix($audience)
+        ->name($audience.'.')
+        ->controller(MemberManagementController::class)
+        ->group(function (): void {
+            Route::get('/members', 'index')->name('members.index');
+            Route::get('/members/create', 'create')->name('members.create');
+            Route::post('/members', 'store')->name('members.store');
+            Route::get('/members/{member}/status/{targetStatus}', 'confirmStatus')
+                ->whereNumber('member')->whereIn('targetStatus', ['Active', 'Inactive'])
+                ->name('members.status.confirm');
+            Route::patch('/members/{member}/status/{targetStatus}', 'updateStatus')
+                ->whereNumber('member')->whereIn('targetStatus', ['Active', 'Inactive'])
+                ->name('members.status.update');
+            Route::get('/members/{member}/edit', 'edit')->whereNumber('member')->name('members.edit');
+            Route::put('/members/{member}', 'update')->whereNumber('member')->name('members.update');
+            Route::get('/members/{member}', 'show')->whereNumber('member')->name('members.show');
+        });
+}

@@ -4,9 +4,9 @@ namespace App\Http\Controllers;
 
 use App\Models\Member;
 use App\Models\User;
+use App\Services\MemberProfileService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
@@ -33,14 +33,13 @@ class ProfileController extends Controller
         ]);
     }
 
-    public function update(Request $request): RedirectResponse
+    public function update(Request $request, MemberProfileService $profileService): RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
         $member = $user->role === 'Member' ? $user->member : null;
 
         $rules = [
-            'current_password' => ['required', 'current_password'],
             'first_name' => ['required', 'string', 'max:100'],
             'last_name' => ['required', 'string', 'max:100'],
             'email' => [
@@ -58,38 +57,14 @@ class ProfileController extends Controller
 
         $validated = $request->validate($rules);
 
-        DB::transaction(function () use ($user, $member, $validated): void {
-            $lockedUser = User::query()
-                ->whereKey($user->user_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            $lockedUser->first_name = $validated['first_name'];
-            $lockedUser->last_name = $validated['last_name'];
-            $lockedUser->email = trim($validated['email']);
-            $lockedUser->save();
-
-            if ($member !== null) {
-                $lockedMember = Member::query()
-                    ->whereKey($member->member_id)
-                    ->where('user_id', $lockedUser->user_id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
-
-                $lockedMember->first_name = $validated['first_name'];
-                $lockedMember->last_name = $validated['last_name'];
-                $lockedMember->phone = $validated['phone'];
-                $lockedMember->date_of_birth = $validated['date_of_birth'] ?? null;
-                $lockedMember->save();
-            }
-        });
+        $profileService->update($user, $member, $validated);
 
         return redirect()
             ->route('profile.edit')
             ->with('status', 'Your profile has been updated.');
     }
 
-    public function updatePassword(Request $request): RedirectResponse
+    public function updatePassword(Request $request, MemberProfileService $profileService): RedirectResponse
     {
         $validated = $request->validate([
             'current_password' => ['required', 'current_password'],
@@ -104,8 +79,7 @@ class ProfileController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $user->password = $validated['password'];
-        $user->save();
+        $profileService->updatePassword($user, $validated['password']);
 
         $request->session()->regenerate();
 

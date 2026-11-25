@@ -3,7 +3,6 @@
 @section('title', 'Record Payment')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'payments.index') }}">Payments</a> / Record Payment</p>
 <h1>Record Payment</h1>
 <section class="card">
     @if ($memberships->isEmpty())

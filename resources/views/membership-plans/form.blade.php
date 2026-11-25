@@ -11,9 +11,6 @@
 @section('title', $pageTitle)
 
 @section('content')
-<p class="breadcrumb">
-    <a href="{{ route($routePrefix.'membership-plans.index') }}">Membership Plans</a> / {{ $pageTitle }}
-</p>
 <h1>{{ $pageTitle }}</h1>
 <section class="card">
     <form method="POST" action="{{ $action }}">

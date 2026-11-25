@@ -17,6 +17,7 @@ class MemberManagementTest extends BaseTestCase
         parent::setUp();
 
         Schema::dropIfExists('members');
+        Schema::dropIfExists('memberships');
         Schema::dropIfExists('users');
 
         Schema::create('users', function (Blueprint $table): void {
@@ -44,6 +45,17 @@ class MemberManagementTest extends BaseTestCase
             $table->foreign('user_id')->references('user_id')->on('users');
             $table->foreign('created_by')->references('user_id')->on('users');
         });
+
+        Schema::create('memberships', function (Blueprint $table): void {
+            $table->bigIncrements('membership_id');
+            $table->unsignedBigInteger('member_id');
+            $table->unsignedBigInteger('plan_id')->nullable();
+            $table->string('status', 20)->nullable();
+            $table->date('start_date')->nullable();
+            $table->date('end_date')->nullable();
+            $table->timestamps();
+            $table->foreign('member_id')->references('member_id')->on('members');
+        });
     }
 
     public function test_admin_and_staff_routes_are_role_and_account_status_protected(): void
@@ -52,9 +64,16 @@ class MemberManagementTest extends BaseTestCase
         $staff = $this->makeUser('Staff', 'staff@example.test');
         $member = $this->makeUser('Member', 'member@example.test');
 
-        $this->actingAs($admin)->get('/admin/members')->assertOk()->assertSee('Admin / Members');
+        $this->actingAs($admin)->get('/admin/members')
+            ->assertOk()
+            ->assertSee('class="portal-breadcrumb" aria-label="Breadcrumb"', false)
+            ->assertSee('aria-current="page">Members</span>', false)
+            ->assertSee('class="sidebar-portal-brand"', false)
+            ->assertDontSee('<a class="brand"', false);
         $this->actingAs($admin)->get('/staff/members')->assertForbidden();
-        $this->actingAs($staff)->get('/staff/members')->assertOk()->assertSee('Staff / Members');
+        $this->actingAs($staff)->get('/staff/members')->assertOk()
+            ->assertSee('aria-current="page">Members</span>', false)
+            ->assertDontSee('class="record-directory-location"', false);
         $this->actingAs($staff)->get('/admin/members')->assertForbidden();
         $this->actingAs($member)->get('/admin/members')->assertForbidden();
         $this->actingAs($member)->get('/staff/members')->assertForbidden();

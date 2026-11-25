@@ -27,6 +27,10 @@ class OperatingScheduleController extends Controller
 
     public function adminIndex(): View
     {
+        OperatingSchedule::query()->firstOrCreate(
+            ['day_of_week' => 7],
+            ['opening_time' => '06:00:00', 'closing_time' => '22:00:00', 'is_open' => true, 'updated_at' => now()],
+        );
         return view('operating-schedules.admin-index', [
             'schedules' => OperatingSchedule::query()
                 ->orderBy('day_of_week')
@@ -84,19 +88,46 @@ class OperatingScheduleController extends Controller
             ->with('success', 'Operating interval added.');
     }
 
+    public function updateWeekdays(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'opening_time' => ['required', 'date_format:H:i'],
+            'closing_time' => ['required', 'date_format:H:i', 'after:opening_time'],
+            'is_open' => ['nullable', 'boolean'],
+            'closed' => ['nullable', 'boolean'],
+        ]);
+        DB::transaction(function () use ($validated, $request): void {
+            foreach (range(1, 5) as $day) {
+                $schedule = OperatingSchedule::query()->where('day_of_week', $day)->orderBy('schedule_id')->first();
+                if (! $schedule) {
+                    $schedule = new OperatingSchedule(['day_of_week' => $day]);
+                }
+                $schedule->opening_time = $validated['opening_time'];
+                $schedule->closing_time = $validated['closing_time'];
+                $schedule->is_open = ! $request->boolean('closed');
+                $schedule->updated_by = $request->user()->user_id;
+                $schedule->updated_at = now();
+                $schedule->save();
+                OperatingSchedule::query()->where('day_of_week', $day)->where('schedule_id', '<>', $schedule->schedule_id)->update(['is_open' => false]);
+            }
+        });
+        return redirect()->route('admin.operating-schedules.index')->with('success', 'Monday to Friday schedule updated.');
+    }
+
     public function update(Request $request, OperatingSchedule $schedule): RedirectResponse
     {
         $validated = $request->validate([
             'opening_time' => ['required', 'date_format:H:i'],
             'closing_time' => ['required', 'date_format:H:i', 'after:opening_time'],
-            'is_open' => ['required', 'boolean'],
+            'is_open' => ['nullable', 'boolean'],
+            'closed' => ['nullable', 'boolean'],
         ]);
 
         DB::transaction(function () use ($schedule, $validated, $request): void {
             $daySchedules = $this->lockDaySchedules((int) $schedule->day_of_week);
             $lockedSchedule = $daySchedules->firstWhere('schedule_id', $schedule->schedule_id);
             abort_if($lockedSchedule === null, 404);
-            $isOpen = (bool) $validated['is_open'];
+            $isOpen = ! $request->boolean('closed');
 
             if ($isOpen) {
                 $this->ensureNoOverlap(
@@ -139,6 +170,7 @@ class OperatingScheduleController extends Controller
             ->route('admin.operating-schedules.index')
             ->with('success', self::DAY_NAMES[$dayOfWeek].' marked closed.');
     }
+
 
     public function closuresIndex(): View
     {

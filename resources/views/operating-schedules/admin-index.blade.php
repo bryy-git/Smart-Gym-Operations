@@ -1,62 +1,54 @@
-﻿@extends('layouts.admin')
+@extends('layouts.admin')
 
 @section('title', 'Operating Schedule')
 
 @section('content')
-<p class="breadcrumb">Admin / Operating Schedule</p>
-<div class="page-heading">
-    <div>
-        <h1>Operating Schedule</h1>
-        <p class="muted">Set the gym's weekly opening hours. Intervals on the same day cannot overlap.</p>
-    </div>
-    <a class="button" href="{{ route('admin.gym-closures.index') }}">Manage closures</a>
-</div>
+@php
+    $weekdaySample = $schedules->get(1, collect())->first() ?? $schedules->flatten()->first();
+    $scheduleRows = [
+        ['label' => 'Monday to Friday', 'schedule' => $weekdaySample, 'action' => route('admin.operating-schedules.weekdays.update')],
+        ['label' => 'Saturday', 'schedule' => $schedules->get(6, collect())->first()],
+        ['label' => 'Sunday', 'schedule' => $schedules->get(7, collect())->first()],
+    ];
+@endphp
+<x-record-page title="Operating Schedule" description="Set the regular opening and closing hours for the gym.">
+    <x-slot:actions>
+        <a class="record-directory-button record-directory-primary" href="{{ route('admin.gym-closures.index') }}">Manage closures</a>
+    </x-slot:actions>
 
-@foreach ($dayNames as $day => $dayName)
-    @php($daySchedules = $schedules->get($day, collect()))
-    <section class="card">
-        <div class="page-heading">
-            <h2>{{ $dayName }}</h2>
-            @if ($daySchedules->contains(fn ($schedule) => $schedule->is_open))
-                <form method="POST" action="{{ route('admin.operating-schedules.day.close', $day) }}">
+    <section class="record-directory-panel" aria-labelledby="weekly-hours">
+        <div class="record-directory-toolbar">
+            <div class="record-directory-list-heading"><h2 id="weekly-hours">Weekly gym hours</h2></div>
+        </div>
+        @foreach ($scheduleRows as $row)
+            @php
+                $schedule = $row['schedule'];
+                $rowId = 'hours-'.$loop->index;
+            @endphp
+            @if ($schedule)
+                <form class="record-directory-entry js-loading-form" method="POST" action="{{ $row['action'] ?? route('admin.operating-schedules.update', $schedule) }}" aria-labelledby="{{ $rowId }}">
                     @csrf
-                    @method('PATCH')
-                    <button class="danger" type="submit">Close {{ $dayName }}</button>
+                    @method('PUT')
+                    <div class="record-directory-list-heading">
+                        <h3 id="{{ $rowId }}">{{ $row['label'] }}</h3>
+                        <span class="record-directory-status">{{ $schedule->is_open ? 'Open' : 'Closed' }}</span>
+                    </div>
+                    <div class="record-directory-filters">
+                        <div>
+                            <label for="{{ $rowId }}-open">Opens at</label>
+                            <input id="{{ $rowId }}-open" name="opening_time" type="time" value="{{ substr($schedule->opening_time, 0, 5) }}" required>
+                        </div>
+                        <div>
+                            <label for="{{ $rowId }}-close">Closes at</label>
+                            <input id="{{ $rowId }}-close" name="closing_time" type="time" value="{{ substr($schedule->closing_time, 0, 5) }}" required>
+                        </div>
+                        <label class="record-directory-check"><input type="checkbox" name="closed" value="1" @checked(! $schedule->is_open)> Closed</label>
+                        <input type="hidden" name="is_open" value="1">
+                        <button class="record-directory-button" type="submit" data-loading-label="Saving...">Save hours</button>
+                    </div>
                 </form>
             @endif
-        </div>
-
-        @if ($daySchedules->isEmpty() || $daySchedules->every(fn ($schedule) => ! $schedule->is_open))
-            <p class="muted">Closed</p>
-        @endif
-
-        @foreach ($daySchedules as $schedule)
-            <form class="filters" method="POST" action="{{ route('admin.operating-schedules.update', $schedule) }}">
-                @csrf
-                @method('PUT')
-                <label for="opening_time_{{ $schedule->schedule_id }}">Opens</label>
-                <input id="opening_time_{{ $schedule->schedule_id }}" name="opening_time" type="time" value="{{ substr($schedule->opening_time, 0, 5) }}" required>
-                <label for="closing_time_{{ $schedule->schedule_id }}">Closes</label>
-                <input id="closing_time_{{ $schedule->schedule_id }}" name="closing_time" type="time" value="{{ substr($schedule->closing_time, 0, 5) }}" required>
-                <label for="is_open_{{ $schedule->schedule_id }}">Status</label>
-                <select id="is_open_{{ $schedule->schedule_id }}" name="is_open">
-                    <option value="1" @selected($schedule->is_open)>Open</option>
-                    <option value="0" @selected(! $schedule->is_open)>Closed</option>
-                </select>
-                <button type="submit">Save interval</button>
-            </form>
         @endforeach
-
-        <form class="filters" method="POST" action="{{ route('admin.operating-schedules.store') }}">
-            @csrf
-            <input type="hidden" name="day_of_week" value="{{ $day }}">
-            <label for="new_opening_{{ $day }}">Add interval: opens</label>
-            <input id="new_opening_{{ $day }}" name="opening_time" type="time" required>
-            <label for="new_closing_{{ $day }}">Closes</label>
-            <input id="new_closing_{{ $day }}" name="closing_time" type="time" required>
-            <button type="submit">Add interval</button>
-        </form>
     </section>
-@endforeach
+</x-record-page>
 @endsection
-

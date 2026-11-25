@@ -3,7 +3,6 @@
 @section('title', 'Member Details')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'members.index') }}">Members</a> / Member Details</p>
 <div class="page-heading">
     <div>
         <h1>{{ $member->first_name }} {{ $member->last_name }}</h1>
@@ -29,10 +28,10 @@
         <dt>Full name</dt><dd>{{ $member->first_name }} {{ $member->last_name }}</dd>
         <dt>Email</dt><dd>{{ $user->email }}</dd>
         <dt>Phone Number</dt><dd>{{ $member->phone }}</dd>
-        <dt>Date of Birth</dt><dd>{{ $member->date_of_birth?->format('M j, Y') ?? '&#8212;' }}</dd>
+        <dt>Date of Birth</dt><dd>{{ $member->date_of_birth?->format('M j, Y') ?? 'N/A' }}</dd>
         <dt>Member Status</dt><dd>{{ $member->member_status }}</dd>
         <dt>User Account Status</dt><dd>{{ $user->account_status }}</dd>
-        <dt>Registration Date</dt><dd>{{ $member->created_at?->format('M j, Y') ?? '&#8212;' }}</dd>
+        <dt>Registration Date</dt><dd>{{ $member->created_at?->format('M j, Y') ?? 'N/A' }}</dd>
     </dl>
 </section>
 

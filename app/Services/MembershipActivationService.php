@@ -22,6 +22,8 @@ class MembershipActivationService
         ?string $notes,
         ?Membership $renewalOf = null,
         ?MembershipRequest $requestBeingApproved = null,
+        bool $selectRenewalAutomatically = false,
+        ?int $expectedMembershipId = null,
     ): Membership {
         $lockedMember = Member::query()
             ->whereKey($member->getKey())
@@ -51,6 +53,17 @@ class MembershipActivationService
 
         $today = today();
         $startDate = $today->copy();
+        $automaticAssignment = $selectRenewalAutomatically && $renewalOf === null;
+        if ($automaticAssignment) {
+            if ($expectedMembershipId !== null && (int) $lockedMember->memberships()->max('membership_id') !== $expectedMembershipId) {
+                throw ValidationException::withMessages(['member_id' => 'This member has a newer membership. Review their membership history before recording another payment.']);
+            }
+
+            $renewalOf = $lockedMember->membershipsByRenewalPriority()->lockForUpdate()->first();
+            if ($renewalOf?->membership_status === 'Suspended') {
+                $renewalOf = null;
+            }
+        }
 
         if ($renewalOf === null) {
             $hasCurrentOrUpcomingMembership = $lockedMember->memberships()
@@ -64,7 +77,9 @@ class MembershipActivationService
                     'member_id' => 'This member already has an active or upcoming membership. Submit a renewal instead.',
                 ]);
             }
+        }
 
+        if ($renewalOf === null || ($automaticAssignment && $renewalOf->display_status === 'Expired')) {
             $pendingPurchase = $lockedMember->membershipRequests()
                 ->where('request_type', 'Purchase')
                 ->where('request_status', 'Pending')
@@ -80,7 +95,9 @@ class MembershipActivationService
                     'member_id' => 'A purchase request is already pending. Review that request instead of assigning another membership.',
                 ]);
             }
-        } else {
+        }
+
+        if ($renewalOf !== null) {
             $lockedRenewal = Membership::query()
                 ->whereKey($renewalOf->getKey())
                 ->where('member_id', $lockedMember->member_id)
@@ -93,16 +110,9 @@ class MembershipActivationService
                 ]);
             }
 
-            $hasOtherCurrentMembership = $lockedMember->memberships()
-                ->where('membership_id', '!=', $lockedRenewal->membership_id)
-                ->where('membership_status', 'Active')
-                ->whereDate('end_date', '>=', $today->toDateString())
-                ->lockForUpdate()
-                ->exists();
-
-            if ($hasOtherCurrentMembership) {
+            if (! $lockedMember->membershipsByRenewalPriority()->lockForUpdate()->first()?->is($lockedRenewal)) {
                 throw ValidationException::withMessages([
-                    'membership_id' => 'Renew the member’s current or most recent membership.',
+                    'membership_id' => 'This term is no longer the latest membership. Review the member\'s membership history before processing the renewal.',
                 ]);
             }
 

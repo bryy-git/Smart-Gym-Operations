@@ -3,7 +3,6 @@
 @section('title', 'Review Refund')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route('admin.refunds.index') }}">Refund Requests</a> / Review</p>
 <h1>Review Refund Request #{{ $refund->refund_id }}</h1>
 <section class="card">
     <dl>

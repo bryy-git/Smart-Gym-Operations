@@ -139,10 +139,20 @@ class PaymentManagementTest extends BaseTestCase
             ->assertOk()
             ->assertSee('75.25')
             ->assertSee('GC-750');
+        $createPage = $this->get(route('admin.payments.create'))
+            ->assertOk()
+            ->assertSee('class="portal-breadcrumb" aria-label="Breadcrumb"', false)
+            ->assertSee('<a href="'.route('admin.payments.index').'">Payments</a>', false)
+            ->assertSee('aria-current="page">Record Payment</span>', false)
+            ->assertDontSee('class="breadcrumb"', false)
+            ->assertSee('class="sidebar-portal-brand"', false);
+        $this->assertSame(1, substr_count($createPage->getContent(), 'class="app-header portal-header"'));
         $this->actingAs($staff)
             ->get(route('staff.payments.show', $payment))
             ->assertOk()
             ->assertSee('Payment Details')
+            ->assertSee('<a href="'.route('staff.payments.index').'">Payments</a>', false)
+            ->assertSee('aria-current="page">Payment Details</span>', false)
             ->assertSee('Remaining Refund Balance');
         $this->get(route('staff.payments.receipt', $payment))
             ->assertOk()
@@ -176,6 +186,7 @@ class PaymentManagementTest extends BaseTestCase
         $ownMember = $this->makeMember($memberUser);
         $otherMember = $this->makeMember($this->makeUser('Member', 'other@example.test'));
         $ownPayment = $this->makePayment($this->makeMembership($ownMember), 'OWN-REF');
+        $paymentWithoutReference = $this->makePayment($ownPayment->membership, null);
         $otherPayment = $this->makePayment($this->makeMembership($otherMember), 'OTHER-REF');
 
         $this->actingAs($memberUser)
@@ -191,6 +202,12 @@ class PaymentManagementTest extends BaseTestCase
             ->assertOk()
             ->assertSee('Payment Receipt')
             ->assertSee('OWN-REF');
+        $this->get(route('member.payments.show', $paymentWithoutReference))
+            ->assertOk()
+            ->assertSee('<dt>Reference Number</dt><dd>N/A</dd>', false);
+        $this->get(route('member.payments.receipt', $paymentWithoutReference))
+            ->assertOk()
+            ->assertSee('<dt>Reference Number</dt><dd>N/A</dd>', false);
         $this->get(route('member.payments.show', $otherPayment))->assertNotFound();
         $this->get(route('member.payments.receipt', $otherPayment))->assertNotFound();
         $this->get(route('admin.payments.index'))->assertForbidden();
@@ -409,7 +426,7 @@ class PaymentManagementTest extends BaseTestCase
 
     private function makePayment(
         Membership $membership,
-        string $reference = 'PAY-1',
+        ?string $reference = 'PAY-1',
         string $amount = '100.00',
     ): Payment {
         $receiver = $this->makeUser('Staff', 'receiver-'.uniqid().'@example.test');

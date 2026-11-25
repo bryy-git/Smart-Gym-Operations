@@ -335,27 +335,13 @@ class DashboardTest extends TestCase
                 'usage_date' => today()->copy()->subDay()->toDateString(),
             ],
         ]);
-        DB::table('online_applications')->insert([
-            [
-                'first_name' => 'Pending',
-                'last_name' => 'Applicant',
-                'email' => 'pending-one@example.test',
-                'phone' => '555-0191',
-                'email_verification_status' => 'Verified',
-                'application_status' => 'Pending',
-                'submitted_at' => now()->copy()->subDay(),
-                'expires_at' => now()->copy()->addDays(29),
-            ],
-            [
-                'first_name' => 'Other',
-                'last_name' => 'Applicant',
-                'email' => 'pending-two@example.test',
-                'phone' => '555-0192',
-                'email_verification_status' => 'Unverified',
-                'application_status' => 'Pending',
-                'submitted_at' => now(),
-                'expires_at' => now()->copy()->addDays(30),
-            ],
+        MembershipRequest::create([
+            'member_id' => $activeMember->member_id,
+            'requested_by' => $activeUser->user_id,
+            'membership_id' => $currentMembership->membership_id,
+            'request_type' => 'Renewal',
+            'request_status' => 'Pending',
+            'requested_at' => now(),
         ]);
         DB::table('notifications')->insert([
             'user_id' => $admin->user_id,
@@ -378,19 +364,12 @@ class DashboardTest extends TestCase
             ->get('/admin/dashboard')
             ->assertOk()
             ->assertViewHas('totalMembers', 2)
-            ->assertViewHas('activeMembers', 1)
-            ->assertViewHas('inactiveMemberCount', 1)
             ->assertViewHas('activeMemberships', 1)
             ->assertViewHas('equipmentAlertCount', 3)
-            ->assertViewHas('equipmentAlerts', function ($alerts): bool {
-                $equipment = $alerts->firstWhere('equipment_name', 'Stepper D');
-
-                return $equipment !== null && (int) $equipment->usage_since_maintenance === 11;
-            })
             ->assertViewHas('expiringMembershipCount', 1)
             ->assertViewHas('netRevenue', 120.0)
-            ->assertViewHas('pendingApplicationCount', 2)
-            ->assertViewHas('pendingPayments', null)
+            ->assertViewHas('pendingRefundCount', 1)
+            ->assertViewHas('pendingRequestCount', 1)
             ->assertViewHas('unreadNotificationCount', 1)
             ->assertViewHas('activities', fn ($activities): bool => $activities->count() === 1
                 && $activities->first()->user?->email === 'admin@example.test')
@@ -413,33 +392,46 @@ class DashboardTest extends TestCase
             ->assertSee('Total members')
             ->assertSee('2')
             ->assertSee('Active memberships')
-            ->assertSee('Revenue overview')
-            ->assertSee('Last 7 days')
+            ->assertSee('Attendance trends')
+            ->assertSeeInOrder(['Good morning, Test!', 'Today at the gym', 'Revenue this month', 'Needs attention', 'Trends', 'Recent activity'])
             ->assertSee('Last 6 months')
-            ->assertSee('Good evening, Test.')
-            ->assertSee('Pending payments')
-            ->assertSee('Not tracked')
-            ->assertSee('₱')
-            ->assertSee('Pending online applications')
-            ->assertSee('Review page unavailable')
-            ->assertSee('Recent activities')
+            ->assertSee('Payments received')
+            ->assertDontSee('Pending online applications')
+            ->assertDontSee('No items need attention.')
             ->assertSee('A test payment was recorded.')
             ->assertSee('Add member')
             ->assertSee('Record payment')
-            ->assertSee('Add equipment')
             ->assertSee('Expiring memberships')
-            ->assertSee('Inactive Person')
+            ->assertSee('₱150.00')
+            ->assertSee('₱30.00')
+            ->assertSee('₱120.00')
+            ->assertSee(route('admin.refunds.index', ['status' => 'Pending']))
+            ->assertSee(route('admin.membership-requests.index', ['status' => 'Pending']))
+            ->assertSee(route('admin.equipment.index', ['alerts' => 1]))
+            ->assertSee(route('admin.memberships.index', ['status' => 'Expiring']));
+
+        $this->get(route('admin.equipment.index', ['alerts' => 1]))
+            ->assertOk()
+            ->assertViewHas('equipment', fn ($equipment): bool => $equipment->total() === 3)
             ->assertSee('Treadmill A')
             ->assertSee('Bike B')
             ->assertSee('Stepper D')
-            ->assertSee('usage 11 / threshold 10')
-            ->assertSee('Revenue this month')
-            ->assertSee('₱150.00')
-            ->assertSee('₱30.00')
-            ->assertSee('₱120.00');
+            ->assertDontSee('Mat C');
+
+        $this->get(route('admin.memberships.index', ['status' => 'Expiring']))
+            ->assertOk()
+            ->assertSee('href="'.route('admin.memberships.index').'"  aria-current="page"', false)
+            ->assertViewHas('memberships', fn ($memberships): bool => $memberships->total() === 1)
+            ->assertSee('Monthly Plan')
+            ->assertDontSee('Old Plan');
+
+        $this->get(route('admin.activity-logs.index'))
+            ->assertOk()
+            ->assertSee('Recorded activity')
+            ->assertSee('A test payment was recorded.');
     }
 
-    public function test_admin_dashboard_handles_empty_data_without_inventing_pending_payments(): void
+    public function test_admin_dashboard_handles_empty_data(): void
     {
         Carbon::setTestNow('2026-11-03 09:00:00');
         $admin = $this->makeUser('Admin', 'empty-admin@example.test');
@@ -447,14 +439,76 @@ class DashboardTest extends TestCase
         $this->actingAs($admin)
             ->get('/admin/dashboard')
             ->assertOk()
-            ->assertViewHas('pendingPayments', null)
-            ->assertViewHas('pendingApplicationCount', 0)
+            ->assertViewHas('pendingRefundCount', 0)
+            ->assertViewHas('pendingRequestCount', 0)
             ->assertViewHas('activities', fn ($activities): bool => $activities->isEmpty())
-            ->assertSee('Good morning, Test.')
+            ->assertSee('Good afternoon, Test!')
+            ->assertSee('class="portal-breadcrumb" aria-label="Breadcrumb"', false)
+            ->assertSee('aria-current="page">Dashboard</span>', false)
+            ->assertSee('class="sidebar-portal-brand"', false)
+            ->assertDontSee('<a class="brand"', false)
+            ->assertSee('No items need attention.')
             ->assertSee('No activities have been recorded yet.')
             ->assertSee('No check-ins recorded in this period.')
-            ->assertSee('No payment records in this period.')
-            ->assertSee('Payment records have no pending status');
+            ->assertSee('No payment records in this period.');
+    }
+
+    public function test_admin_can_filter_attendance_by_an_inclusive_custom_date_range(): void
+    {
+        Carbon::setTestNow('2026-11-03 09:00:00');
+        $admin = $this->makeUser('Admin', 'attendance-admin@example.test');
+        $member = $this->makeMember($this->makeUser('Member', 'attendance-member@example.test'), 'Gym', 'Member', 'Active');
+
+        foreach (['2026-10-19 23:59:59', '2026-10-20 00:00:00', '2026-10-22 23:59:59', '2026-10-23 00:00:00'] as $checkIn) {
+            Attendance::create([
+                'member_id' => $member->member_id,
+                'check_in_at' => $checkIn,
+                'attendance_source' => 'Staff-assisted',
+            ]);
+        }
+
+        $this->actingAs($admin)
+            ->get('/admin/dashboard?attendance_from=2026-10-20&attendance_to=2026-10-22&revenue_range=12')
+            ->assertOk()
+            ->assertViewHas('attendanceChart', fn (array $chart): bool =>
+                array_column($chart, 'period') === ['Oct 20', 'Oct 21', 'Oct 22']
+                && array_column($chart, 'value') === [1, 0, 1])
+            ->assertViewHas('revenueMonths', 12)
+            ->assertSee('name="revenue_range" value="12"', false)
+            ->assertSee('name="attendance_from" value="2026-10-20"', false)
+            ->assertSee('name="attendance_to" value="2026-10-22"', false)
+            ->assertSee('Oct 22, 2026: 1 check-in');
+
+        $this->get('/admin/dashboard?attendance_from=2026-10-22&attendance_to=2026-10-22')
+            ->assertOk()
+            ->assertViewHas('attendanceChart', fn (array $chart): bool => array_column($chart, 'value') === [1])
+            ->assertSee('cx="350"', false);
+
+        $this->get('/admin/dashboard?attendance_from=2026-09-24&attendance_to=2026-10-23')
+            ->assertOk()
+            ->assertViewHas('attendanceChart', fn (array $chart): bool => count($chart) === 30);
+
+        $this->get('/admin/dashboard?attendance_from=2026-09-20&attendance_to=2026-10-23')
+            ->assertOk()
+            ->assertViewHas('attendanceChart', fn (array $chart): bool => array_column($chart, 'value') === [0, 0, 0, 0, 4])
+            ->assertSee('Check-ins per period (up to 7 days)');
+    }
+
+    public function test_admin_dashboard_shows_date_errors_and_falls_back_to_the_default_range(): void
+    {
+        Carbon::setTestNow('2026-11-03 09:00:00');
+        $admin = $this->makeUser('Admin', 'invalid-range-admin@example.test');
+
+        $this->actingAs($admin)
+            ->get('/admin/dashboard?attendance_from=2026-10-22&attendance_to=2026-10-20')
+            ->assertOk()
+            ->assertSee('End date must be on or after the start date.')
+            ->assertSee('Showing Oct 28, 2026 to Nov 3, 2026.')
+            ->assertViewHas('attendanceChart', fn (array $chart): bool => count($chart) === 7);
+
+        $this->get('/admin/dashboard?attendance_from=2026-10-22&attendance_to=2026-11-04')
+            ->assertOk()
+            ->assertViewHas('attendanceDateErrors', fn ($errors): bool => $errors->has('attendance_to'));
     }
 
     public function test_sidebar_opens_the_active_navigation_group_for_admin(): void
@@ -466,6 +520,10 @@ class DashboardTest extends TestCase
             ->assertOk()
             ->assertSee('Dashboard')
             ->assertSee('Membership plans')
+            ->assertSee('aria-current="page">Membership Plans</span>', false)
+            ->assertSee('class="sidebar-portal-brand"', false)
+            ->assertSee('href="'.route('admin.memberships.index').'"', false)
+            ->assertDontSee('#admin-analytics', false)
             ->assertSee('images/logo.png')
             ->assertSee('class="mobile-sidebar-toggle" type="button" aria-label="Open navigation" aria-expanded="false" aria-controls="mobile-navigation"', false)
             ->assertSee('class="hamburger-icon"', false)
@@ -490,11 +548,30 @@ class DashboardTest extends TestCase
         $this->assertNotFalse($appShell);
         $this->assertLessThan($mobileNavigation, $headerEnd);
         $this->assertLessThan($appShell, $mobileNavigation);
+
+        foreach (['/admin/settings/team-access' => 'Team access', '/profile' => 'View profile', '/profile/edit' => 'Edit profile'] as $path => $title) {
+            $this->get($path)
+                ->assertOk()
+                ->assertSee('aria-current="page">'.$title.'</span>', false)
+                ->assertSee('class="sidebar-portal-brand"', false)
+                ->assertDontSee('<a class="brand"', false);
+        }
+
+        $teamMember = $this->makeUser('Staff', 'team@example.test');
+        $this->put(route('admin.settings.team-access.update', $teamMember), [
+            'first_name' => $teamMember->first_name,
+            'last_name' => $teamMember->last_name,
+            'email' => $teamMember->email,
+            'role' => 'Staff',
+            'account_status' => 'Disabled',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Disabled', $teamMember->fresh()->account_status);
     }
 
     public function test_staff_dashboard_is_operational_and_does_not_expose_revenue(): void
     {
         $this->get('/admin/dashboard')->assertRedirect('/login');
+        $this->get('/admin/activity-logs')->assertRedirect('/login');
         $this->get('/staff/dashboard')->assertRedirect('/login');
         $this->get('/member/dashboard')->assertRedirect('/login');
 
@@ -534,6 +611,9 @@ class DashboardTest extends TestCase
         $this->actingAs($staff)
             ->get('/staff/dashboard')
             ->assertOk()
+            ->assertSee('aria-current="page">Dashboard</span>', false)
+            ->assertSee('class="sidebar-portal-brand" href="'.route('staff.dashboard').'"', false)
+            ->assertDontSee('#admin-analytics', false)
             ->assertSee('Check-ins today')
             ->assertSee('Currently in gym')
             ->assertSee('Pending membership requests')
@@ -548,10 +628,12 @@ class DashboardTest extends TestCase
 
         $this->actingAs($staff)->get('/admin/dashboard')->assertForbidden();
         $this->actingAs($admin)->get('/staff/dashboard')->assertForbidden();
+        $this->actingAs($staff)->get('/admin/activity-logs')->assertForbidden();
     }
 
     public function test_member_dashboard_only_shows_the_authenticated_members_data(): void
     {
+        Carbon::setTestNow('2026-11-25 12:00:00');
         $admin = $this->makeUser('Admin', 'admin@example.test');
         $memberUser = $this->makeUser('Member', 'member@example.test');
         $otherUser = $this->makeUser('Member', 'other@example.test');
@@ -573,54 +655,104 @@ class DashboardTest extends TestCase
             today()->copy()->subDays(4)->toDateString(),
             today()->copy()->addDays(26)->toDateString(),
         );
-        $this->makePayment($membership, $admin, '75.00', now()->copy()->subDay());
-        $otherMembership = $this->makeMembership(
+        $renewal = $this->makeMembership(
+            $member,
+            'Scheduled Renewal',
+            $membership->end_date->copy()->addDay()->toDateString(),
+            $membership->end_date->copy()->addDays(30)->toDateString(),
+        );
+        $this->makeMembership(
             $otherMember,
             'Private Plan',
             today()->copy()->subDays(4)->toDateString(),
             today()->copy()->addDays(26)->toDateString(),
         );
-        $this->makePayment($otherMembership, $admin, '999.00', now());
-        Attendance::create([
+        $earlierVisit = Attendance::create([
             'member_id' => $member->member_id,
-            'check_in_at' => now()->copy()->subDay(),
-            'check_out_at' => now()->copy()->subHours(20),
+            'check_in_at' => now()->copy()->subDays(45),
+            'check_out_at' => now()->copy()->subDays(45)->addHour(),
             'attendance_source' => 'Member self-service',
         ]);
-        DB::table('notifications')->insert([
-            [
-                'user_id' => $memberUser->user_id,
-                'notification_type' => 'Announcement',
-                'title' => 'Holiday Hours',
-                'message' => 'The gym closes early on Friday.',
-                'is_read' => false,
-                'created_at' => now(),
-            ],
-            [
-                'user_id' => $otherUser->user_id,
-                'notification_type' => 'Announcement',
-                'title' => 'Other Member Private',
-                'message' => 'Private information.',
-                'is_read' => false,
-                'created_at' => now(),
-            ],
+        $openVisit = Attendance::create([
+            'member_id' => $member->member_id,
+            'check_in_at' => now()->copy()->subMinutes(45),
+            'attendance_source' => 'Member self-service',
+        ]);
+        Attendance::create([
+            'member_id' => $otherMember->member_id,
+            'check_in_at' => now()->copy()->subMinutes(12),
+            'attendance_source' => 'Member self-service',
         ]);
 
         $this->actingAs($memberUser)
             ->get('/member/dashboard')
             ->assertOk()
+            ->assertSee('aria-current="page">Dashboard</span>', false)
+            ->assertSee('class="sidebar-portal-brand" href="'.route('member.dashboard').'"', false)
             ->assertSee('Foundations Plan')
-            ->assertSee('Visits in the last 30 days')
-            ->assertSee('75.00')
-            ->assertSee('Holiday Hours')
+            ->assertSee('Expires on')
+            ->assertSee($renewal->end_date->format('M j, Y'))
+            ->assertSee('Checked in')
+            ->assertSee(route('member.attendance.index'))
+            ->assertDontSee(route('member.attendance.check-out', $openVisit))
             ->assertSee('Member dashboard closure notice')
             ->assertViewHas('attendanceCount', 1)
-            ->assertViewHas('paymentTotal', 75.0)
-            ->assertViewHas('unreadNotificationCount', 1)
-            ->assertDontSee('Other Member Private')
-            ->assertDontSee('999.00');
+            ->assertViewHas('recentAttendance', fn ($visits): bool => $visits->modelKeys() === [$openVisit->getKey(), $earlierVisit->getKey()])
+            ->assertDontSee('Private Plan')
+            ->assertDontSee('11:48 AM');
 
         $this->actingAs($admin)->get('/member/dashboard')->assertForbidden();
+    }
+
+    public function test_member_dashboard_calendar_aligns_monday_first_and_keeps_all_leap_year_days(): void
+    {
+        Carbon::setTestNow('2013-01-05 12:00:00');
+        $user = $this->makeUser('Member', 'calendar@example.test');
+        $member = $this->makeMember($user, 'Calendar', 'Member', 'Active');
+        foreach (['2012-01-01 08:00:00', '2012-02-29 08:00:00', '2012-12-31 08:00:00'] as $date) {
+            Attendance::create([
+                'member_id' => $member->member_id,
+                'check_in_at' => $date,
+                'check_out_at' => Carbon::parse($date)->addHour(),
+                'attendance_source' => 'Member self-service',
+            ]);
+        }
+
+        $this->actingAs($user)->get(route('member.dashboard', ['attendance_year' => 2012]))
+            ->assertOk()
+            ->assertViewHas('calendar', function (array $calendar): bool {
+                $days = $calendar['days'];
+
+                return $calendar['weekCount'] === 54
+                    && $days[0]['date']->isMonday()
+                    && $days[0]['outside']
+                    && $days[6]['date']->toDateString() === '2012-01-01'
+                    && $days[377]['date']->toDateString() === '2013-01-06'
+                    && count(array_filter($days, fn ($day) => ! $day['outside'])) === 366;
+            })
+            ->assertSee('Wednesday, Feb 29, 2012 - 1 visit')
+            ->assertSee('Monday, Dec 31, 2012 - 1 visit');
+
+        $this->get(route('member.dashboard', ['attendance_year' => 2013]))
+            ->assertOk()
+            ->assertSee('No visits recorded in 2013.');
+    }
+
+    public function test_member_dashboard_handles_upcoming_expired_and_unlinked_accounts(): void
+    {
+        Carbon::setTestNow('2026-11-25 12:00:00');
+        $user = $this->makeUser('Member', 'status@example.test');
+        $member = $this->makeMember($user, 'Status', 'Member', 'Active');
+        $this->makeMembership($member, 'Expired Plan', '2026-10-01', '2026-10-30');
+        $this->actingAs($user)->get(route('member.dashboard'))
+            ->assertOk()->assertSee('Expired on')->assertSee('No visits yet.');
+
+        $this->makeMembership($member, 'Upcoming Plan', '2026-12-01', '2026-12-30');
+        $this->get(route('member.dashboard'))
+            ->assertOk()->assertSee('Upcoming')->assertSee('Starts on')->assertSee('Dec 1, 2026');
+
+        $this->actingAs($this->makeUser('Member', 'unlinked@example.test'))->get(route('member.dashboard'))
+            ->assertOk()->assertSee('No member profile is linked to this account yet.');
     }
 
     private function makeUser(string $role, string $email): User

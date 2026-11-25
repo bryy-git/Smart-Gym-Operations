@@ -174,7 +174,14 @@ class AuthenticationTest extends TestCase
             ->get('/profile')
             ->assertOk()
             ->assertSee('My profile')
+            ->assertSee('aria-current="page">View profile</span>', false)
+            ->assertSee('class="sidebar-portal-brand" href="'.route('member.dashboard').'"', false)
             ->assertSee('555-0101');
+
+        $this->get('/profile/edit')
+            ->assertOk()
+            ->assertSee('aria-current="page">Edit profile</span>', false)
+            ->assertSee('aria-controls="member-mobile-navigation"', false);
 
         $this->put('/profile', [
             'first_name' => 'Updated',

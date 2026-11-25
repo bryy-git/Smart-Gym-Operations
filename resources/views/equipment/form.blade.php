@@ -5,7 +5,6 @@
 @section('title', $isEditing ? 'Edit Equipment' : 'Add Equipment')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'equipment.index') }}">Equipment</a> / {{ $isEditing ? 'Edit' : 'Add' }}</p>
 <h1>{{ $isEditing ? 'Edit Equipment' : 'Add Equipment' }}</h1>
 <section class="card">
     <form method="POST" action="{{ $isEditing ? route($routePrefix.'equipment.update', $equipment) : route($routePrefix.'equipment.store') }}">

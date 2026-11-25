@@ -20,11 +20,13 @@ class EquipmentController extends Controller
     {
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:150'],
+            'alerts' => ['nullable', 'boolean'],
             'status' => ['nullable', Rule::in(['Available', 'Under Maintenance', 'Unavailable'])],
         ]);
         $routePrefix = $this->routePrefix($request);
 
-        $equipment = $equipmentAlertService->withUsageSinceMaintenance()
+        $alertsOnly = $request->boolean('alerts');
+        $equipment = ($alertsOnly ? $equipmentAlertService->alerts() : $equipmentAlertService->withUsageSinceMaintenance())
             ->with(['maintenanceRecords' => function (HasMany $query): void {
                 $query->whereIn('maintenance_status', ['Reported', 'In Progress'])
                     ->orderByDesc('reported_at');
@@ -52,6 +54,7 @@ class EquipmentController extends Controller
             'search' => $validated['search'] ?? '',
             'status' => $validated['status'] ?? '',
             'alertCount' => $alertCount,
+            'alertsOnly' => $alertsOnly,
         ]);
     }
 

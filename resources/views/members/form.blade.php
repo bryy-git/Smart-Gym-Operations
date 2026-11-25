@@ -10,14 +10,12 @@
 
 @section('title', $pageTitle)
 
+@unless ($creating)
+    @section('breadcrumb-parent-label', trim($member->first_name.' '.$member->last_name))
+    @section('breadcrumb-parent-url', route($routePrefix.'members.show', $member))
+@endunless
+
 @section('content')
-<p class="breadcrumb">
-    <a href="{{ route($routePrefix.'members.index') }}">Members</a> /
-    @if (!$creating)
-        <a href="{{ route($routePrefix.'members.show', $member) }}">{{ $member->first_name }} {{ $member->last_name }}</a> /
-    @endif
-    {{ $pageTitle }}
-</p>
 <div class="page-heading"><h1>{{ $pageTitle }}</h1></div>
 <section class="card">
     <form method="POST" action="{{ $action }}">

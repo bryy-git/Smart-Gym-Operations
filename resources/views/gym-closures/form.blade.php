@@ -11,7 +11,6 @@
 @section('title', $pageTitle)
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route('admin.gym-closures.index') }}">Gym Closures</a> / {{ $pageTitle }}</p>
 <h1>{{ $pageTitle }}</h1>
 <section class="card">
     <form method="POST" action="{{ $action }}">

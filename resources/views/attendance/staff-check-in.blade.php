@@ -3,7 +3,6 @@
 @section('title', 'Staff-assisted Check-in')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'attendance.index') }}">Attendance</a> / Staff-assisted check-in</p>
 <h1>Staff-assisted check-in</h1>
 <section class="card">
     @if ($members->isEmpty())

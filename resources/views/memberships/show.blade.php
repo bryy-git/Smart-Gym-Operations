@@ -3,7 +3,6 @@
 @section('title', 'Membership Details')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'memberships.index') }}">Memberships</a> / Membership Details</p>
 <h1>{{ $membership->plan_name_snapshot }} &#8212; {{ $membership->member->first_name }} {{ $membership->member->last_name }}</h1>
 <section class="card">
     <dl>
@@ -34,7 +33,7 @@
                         <td>{{ $payment->payment_date->format('M j, Y g:i A') }}</td>
                         <td>{{ number_format((float) $payment->amount, 2) }}</td>
                         <td>{{ $payment->payment_method }}</td>
-                        <td>{{ $payment->reference_number ?? '&#8212;' }}</td>
+                        <td>{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</td>
                         <td>{{ $payment->receiver?->first_name }} {{ $payment->receiver?->last_name }}</td>
                     </tr>
                 @endforeach

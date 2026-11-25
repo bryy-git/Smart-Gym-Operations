@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+@php($showMemberNavigation = auth()->user()?->role === 'Member' && request()->routeIs('member.*', 'profile.*'))
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
@@ -7,8 +8,10 @@
     <title>@yield('title', 'Account') | SmartGym Operations</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="{{ request()->routeIs('login') ? 'auth-page' : (request()->routeIs('profile.*') ? 'profile-page' : (request()->routeIs('member.*') ? 'member-area' : '')) }}">
-@unless (request()->routeIs('login'))
+<body @class(['auth-page' => request()->routeIs('login'), 'member-area' => $showMemberNavigation, 'profile-page' => request()->routeIs('profile.*')])>
+@if ($showMemberNavigation)
+    @include('layouts.partials.portal-header', ['audience' => 'Member', 'mobileNavigationId' => 'member-mobile-navigation'])
+@elseif (! request()->routeIs('login'))
 <header class="app-header">
     <a class="brand" href="{{ auth()->check() ? route(strtolower(auth()->user()->role).'.dashboard') : route('home') }}">
         <img class="brand-logo" src="{{ asset('images/logo.png') }}" alt="SmartGym logo">
@@ -16,7 +19,8 @@
     </a>
     <div class="header-actions">
         @auth
-            <details class="user-menu">
+            <a class="topbar-icon-button" href="{{ route('member.notifications.index') }}" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path></svg></a>
+            <details class="user-menu" @if (auth()->user()->role === 'Member') open @endif>
                 <summary class="user-menu-trigger">
                     <span class="user-menu-avatar" aria-hidden="true">
                         <svg viewBox="0 0 24 24" role="presentation">
@@ -46,19 +50,19 @@
         @endauth
     </div>
 </header>
-@endunless
-
-@if (auth()->check() && auth()->user()->role === 'Member' && ! request()->routeIs('profile.*'))
-    <nav class="member-nav" aria-label="Member navigation">
-        <a href="{{ route('member.dashboard') }}" @if (request()->routeIs('member.dashboard')) aria-current="page" @endif>Dashboard</a>
-        <a href="{{ route('member.memberships.index') }}" @if (request()->routeIs('member.memberships.*')) aria-current="page" @endif>My Membership</a>
-        <a href="{{ route('member.attendance.index') }}" @if (request()->routeIs('member.attendance.*')) aria-current="page" @endif>Attendance</a>
-        <a href="{{ route('member.payments.index') }}" @if (request()->routeIs('member.payments.*')) aria-current="page" @endif>Payments</a>
-        <a href="{{ route('member.membership-requests.index') }}" @if (request()->routeIs('member.membership-requests.*')) aria-current="page" @endif>Requests</a>
-        <a href="{{ route('member.notifications.index') }}" @if (request()->routeIs('member.notifications.*')) aria-current="page" @endif>Notifications</a>
-    </nav>
 @endif
-<main class="{{ request()->routeIs('login', 'password.*') ? 'auth-shell' : 'member-shell' }}{{ request()->routeIs('login') ? ' auth-login-shell' : '' }}">
+
+@if ($showMemberNavigation)
+    <div class="mobile-sidebar" id="member-mobile-navigation" hidden>
+        @include('layouts.partials.member-navigation')
+    </div>
+    <div class="app-shell member-app-shell">
+        <aside class="sidebar brand-sidebar" aria-label="Primary navigation">
+            @include('layouts.partials.member-navigation')
+        </aside>
+        <div class="main-column">
+@endif
+<main class="{{ request()->routeIs('login', 'password.*') ? 'auth-shell' : ($showMemberNavigation ? 'main-content member-shell' : 'member-shell') }}{{ request()->routeIs('login') ? ' auth-login-shell' : '' }}">
     <div class="{{ request()->routeIs('login', 'password.*') ? 'auth-card' : '' }}{{ request()->routeIs('login') ? ' auth-login-card' : '' }}">
         @if (session('status'))
             <div class="status-message" role="status">{{ session('status') }}</div>
@@ -79,6 +83,10 @@
         @yield('content')
     </div>
 </main>
+@if ($showMemberNavigation)
+        </div>
+    </div>
+@endif
 </body>
 </html>
 

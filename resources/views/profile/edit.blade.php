@@ -1,4 +1,4 @@
-@extends('layouts.account')
+@extends(match ($user->role) { 'Admin' => 'layouts.admin', 'Staff' => 'layouts.staff', default => 'layouts.account' })
 
 @section('title', 'Edit profile')
 

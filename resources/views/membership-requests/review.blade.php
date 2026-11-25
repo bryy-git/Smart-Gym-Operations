@@ -3,7 +3,6 @@
 @section('title', 'Review Membership Request')
 
 @section('content')
-<p class="breadcrumb"><a href="{{ route(request()->routeIs('staff.*') ? 'staff.membership-requests.index' : 'admin.membership-requests.index') }}">Membership Requests</a> / Review</p>
 <h1>Review {{ $membershipRequest->request_type }} Request</h1>
 
 <section class="card">
@@ -16,7 +15,7 @@
             <dt>Renewal of</dt><dd>{{ $membershipRequest->membership->plan_name_snapshot }} &#8212; ends {{ $membershipRequest->membership->end_date->format('M j, Y') }}</dd>
         @endif
         <dt>Requested</dt><dd>{{ $membershipRequest->requested_at->format('M j, Y g:i A') }}</dd>
-        <dt>Member note</dt><dd>{{ $membershipRequest->request_reason ?? '&#8212;' }}</dd>
+        <dt>Member note</dt><dd>{{ filled($membershipRequest->request_reason) ? $membershipRequest->request_reason : 'N/A' }}</dd>
     </dl>
     @if (! $membershipRequest->plan || $membershipRequest->plan->plan_status !== 'Active')
         <p class="warning" role="alert">This plan is no longer active. The request cannot be approved, but it may be rejected with a reason.</p>

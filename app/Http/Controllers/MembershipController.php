@@ -6,7 +6,9 @@ use App\Models\Member;
 use App\Models\Membership;
 use App\Models\MembershipPlan;
 use App\Models\MembershipRequest;
+use App\Services\DashboardMetricsService;
 use App\Services\MembershipActivationService;
+use App\Services\MembershipService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -17,17 +19,27 @@ use Illuminate\Validation\ValidationException;
 
 class MembershipController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, DashboardMetricsService $metrics): View
     {
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:190'],
-            'status' => ['nullable', Rule::in(['Active', 'Expired', 'Upcoming', 'Suspended'])],
+            'status' => ['nullable', Rule::in(['Active', 'Expired', 'Upcoming', 'Suspended', 'Expiring'])],
         ]);
         $routePrefix = $this->routePrefix($request);
-        $today = today()->toDateString();
+        $date = today();
+        $today = $date->toDateString();
+        $status = $validated['status'] ?? '';
+        $active = $metrics->activeMemberships($date);
+        $upcoming = Membership::query()->where('membership_status', 'Active')->whereDate('start_date', '>', $today);
+        $expiring = $metrics->expiringMemberships($date, $date->copy()->addDays(7));
+        $query = match ($status) {
+            'Active' => clone $active,
+            'Upcoming' => clone $upcoming,
+            'Expiring' => clone $expiring,
+            default => Membership::query(),
+        };
 
-        $memberships = Membership::query()
-            ->with(['member.user', 'plan'])
+        $matchingTerms = $query
             ->when(
                 ! empty($validated['search']),
                 function (Builder $query) use ($validated): void {
@@ -46,12 +58,7 @@ class MembershipController extends Controller
                     });
                 },
             )
-            ->when(($validated['status'] ?? null) === 'Active', function (Builder $query) use ($today): void {
-                $query->where('membership_status', 'Active')
-                    ->whereDate('start_date', '<=', $today)
-                    ->whereDate('end_date', '>=', $today);
-            })
-            ->when(($validated['status'] ?? null) === 'Expired', function (Builder $query) use ($today): void {
+            ->when($status === 'Expired', function (Builder $query) use ($today): void {
                 $query->where(function (Builder $statuses) use ($today): void {
                     $statuses
                         ->where('membership_status', 'Expired')
@@ -61,27 +68,50 @@ class MembershipController extends Controller
                         });
                 });
             })
-            ->when(($validated['status'] ?? null) === 'Upcoming', function (Builder $query) use ($today): void {
-                $query->where('membership_status', 'Active')
-                    ->whereDate('start_date', '>', $today);
-            })
-            ->when(($validated['status'] ?? null) === 'Suspended', function (Builder $query): void {
+            ->when($status === 'Suspended', function (Builder $query): void {
                 $query->where('membership_status', 'Suspended');
-            })
-            ->orderByDesc('start_date')
-            ->orderByDesc('membership_id')
+            });
+
+        $memberships = (clone $matchingTerms)->toBase()
+            ->select('member_id')
+            ->groupBy('member_id')
+            ->when($status === 'Expiring', fn ($groups) => $groups->orderByRaw('MIN(end_date) ASC'))
+            ->orderByRaw('MAX(start_date) DESC')
+            ->orderByDesc('member_id')
             ->paginate(10)
             ->appends($request->query());
+
+        $memberIds = $memberships->getCollection()->pluck('member_id');
+        $termsByMember = $matchingTerms
+            ->whereIn('member_id', $memberIds)
+            ->with('member.user')
+            ->when($status === 'Expiring', fn (Builder $terms) => $terms->orderBy('end_date'))
+            ->orderByDesc('start_date')
+            ->orderByDesc('membership_id')
+            ->get()
+            ->groupBy('member_id');
+
+        $coverageByMember = $metrics->coverageTerms($memberIds, $date)->get()->groupBy('member_id');
+        $memberships->through(function ($group) use ($termsByMember, $coverageByMember, $metrics): ?array {
+            $terms = $termsByMember->get($group->member_id, collect());
+            $term = $terms->first(fn (Membership $record): bool => $record->display_status === 'Active')
+                ?? $terms->last(fn (Membership $record): bool => $record->display_status === 'Upcoming')
+                ?? $terms->first();
+
+            return $term === null ? null : [
+                'term' => $term,
+                'end' => $metrics->coverageEnd($term, $coverageByMember->get($group->member_id, collect())),
+            ];
+        });
 
         return view('memberships.index', [
             'routePrefix' => $routePrefix,
             'memberships' => $memberships,
-            'plans' => Membership::query()->select('plan_name_snapshot')->distinct()->orderBy('plan_name_snapshot')->pluck('plan_name_snapshot'),
-            'activeMembershipCount' => Membership::query()->where('membership_status', 'Active')->whereDate('start_date', '<=', $today)->whereDate('end_date', '>=', $today)->count(),
-            'expiringMembershipCount' => Membership::query()->where('membership_status', 'Active')->whereDate('end_date', '>=', $today)->whereDate('end_date', '<=', today()->addDays(7)->toDateString())->count(),
-            'expiredMembershipCount' => Membership::query()->where(function (Builder $query) use ($today): void { $query->where('membership_status', 'Expired')->orWhere(function (Builder $active) use ($today): void { $active->where('membership_status', 'Active')->whereDate('end_date', '<', $today); }); })->count(),
+            'activeMembershipCount' => $active->count(),
+            'upcomingMembershipCount' => $upcoming->count(),
+            'expiringMembershipCount' => $expiring->distinct()->count('member_id'),
             'search' => $validated['search'] ?? '',
-            'status' => $validated['status'] ?? '',
+            'status' => $status,
         ]);
     }
 
@@ -106,14 +136,16 @@ class MembershipController extends Controller
     {
         $selectedMember = null;
         if ($request->filled('member_id')) {
-            $selectedMember = Member::query()->with('user')->whereKey($request->integer('member_id'))->where('member_status', 'Active')->first();
+            $selectedMember = Member::query()
+                ->with('user')
+                ->withMax('memberships', 'membership_id')
+                ->whereKey($request->integer('member_id'))
+                ->where('member_status', 'Active')
+                ->whereHas('user', fn (Builder $user) => $user->where('account_status', 'Active'))
+                ->first();
         }
 
-        $selectedMembership = $selectedMember?->memberships()
-            ->whereIn('membership_status', ['Active', 'Expired'])
-            ->orderByDesc('end_date')
-            ->orderByDesc('membership_id')
-            ->first();
+        $selectedMembership = $selectedMember?->membershipsByRenewalPriority()->first();
 
         return view('memberships.assign', [
             'routePrefix' => $this->routePrefix($request),
@@ -121,7 +153,9 @@ class MembershipController extends Controller
             'selectedMembership' => $selectedMembership,
             'members' => Member::query()
                 ->with('user')
+                ->withMax('memberships', 'membership_id')
                 ->where('member_status', 'Active')
+                ->whereHas('user', fn (Builder $user) => $user->where('account_status', 'Active'))
                 ->orderBy('last_name')
                 ->orderBy('first_name')
                 ->get(),
@@ -129,47 +163,42 @@ class MembershipController extends Controller
                 ->where('plan_status', 'Active')
                 ->orderBy('plan_name')
                 ->get(),
-            'renewableMemberships' => Membership::query()
-                ->with('member')
-                ->when($selectedMember, fn (Builder $query): Builder => $query->where('member_id', $selectedMember->member_id))
-                ->whereIn('membership_status', ['Active', 'Expired'])
-                ->orderByDesc('start_date')
-                ->orderByDesc('membership_id')
-                ->get(),
         ]);
     }
 
     public function assign(
         Request $request,
         MembershipActivationService $activationService,
+        MembershipService $membershipService,
     ): RedirectResponse {
         $validated = $request->validate([
             'member_id' => ['required', 'integer', Rule::exists('members', 'member_id')],
             'plan_id' => ['required', 'integer', Rule::exists('membership_plans', 'plan_id')],
             'membership_id' => ['nullable', 'integer', Rule::exists('memberships', 'membership_id')],
+            'expected_membership_id' => ['nullable', 'integer', 'min:0'],
             'payment_confirmed' => ['required', 'accepted'],
             'payment_method' => ['required', Rule::in(['Cash', 'GCash', 'Card', 'Other'])],
             'reference_number' => ['nullable', 'string', 'max:150'],
             'payment_notes' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        $membership = DB::transaction(function () use ($validated, $request, $activationService): Membership {
-            $member = Member::query()->findOrFail($validated['member_id']);
-            $plan = MembershipPlan::query()->findOrFail($validated['plan_id']);
-            $renewalOf = empty($validated['membership_id'])
-                ? null
-                : Membership::query()->findOrFail($validated['membership_id']);
+        $member = Member::query()->findOrFail($validated['member_id']);
+        $plan = MembershipPlan::query()->findOrFail($validated['plan_id']);
+        $renewalOf = empty($validated['membership_id'])
+            ? null
+            : Membership::query()->findOrFail($validated['membership_id']);
 
-            return $activationService->activate(
-                $member,
-                $plan,
-                $request->user(),
-                $validated['payment_method'],
-                $validated['reference_number'] ?? null,
-                $validated['payment_notes'] ?? null,
-                $renewalOf,
-            );
-        });
+        $membership = $membershipService->assignPaidMembership(
+            $member,
+            $plan,
+            $request->user(),
+            $validated['payment_method'],
+            $validated['reference_number'] ?? null,
+            $validated['payment_notes'] ?? null,
+            $renewalOf,
+            $activationService,
+            isset($validated['expected_membership_id']) ? (int) $validated['expected_membership_id'] : null,
+        );
 
         return redirect()
             ->route($this->routePrefix($request).'memberships.show', $membership)
@@ -190,10 +219,7 @@ class MembershipController extends Controller
             ->orderByDesc('requested_at')
             ->paginate(10, ['*'], 'requests_page');
 
-        $latestMembership = $member->memberships()
-            ->orderByDesc('start_date')
-            ->orderByDesc('membership_id')
-            ->first();
+        $latestMembership = $member->membershipsByRenewalPriority()->first();
         $canRequestRenewal = $latestMembership !== null
             && in_array($latestMembership->membership_status, ['Active', 'Expired'], true)
             && ! $latestMembership->requests()
@@ -214,49 +240,14 @@ class MembershipController extends Controller
     public function storePurchaseRequest(
         Request $request,
         MembershipPlan $plan,
+        MembershipService $membershipService,
     ): RedirectResponse {
         $validated = $request->validate([
             'request_reason' => ['nullable', 'string', 'max:2000'],
         ]);
         $member = $this->memberForUser($request);
 
-        DB::transaction(function () use ($member, $plan, $request, $validated): void {
-            $lockedMember = Member::query()
-                ->whereKey($member->member_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-            $this->ensureMemberCanRequest($lockedMember);
-
-            $lockedPlan = MembershipPlan::query()
-                ->whereKey($plan->plan_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-            $this->ensurePlanIsActive($lockedPlan);
-            $this->ensureNoCurrentOrUpcomingMembership($lockedMember);
-
-            $hasPendingPurchase = $lockedMember->membershipRequests()
-                ->where('request_type', 'Purchase')
-                ->where('request_status', 'Pending')
-                ->lockForUpdate()
-                ->exists();
-
-            if ($hasPendingPurchase) {
-                throw ValidationException::withMessages([
-                    'plan_id' => 'A purchase request is already pending for this member.',
-                ]);
-            }
-
-            MembershipRequest::create([
-                'member_id' => $lockedMember->member_id,
-                'membership_id' => null,
-                'plan_id' => $lockedPlan->plan_id,
-                'requested_by' => $request->user()->user_id,
-                'request_type' => 'Purchase',
-                'request_status' => 'Pending',
-                'request_reason' => $validated['request_reason'] ?? null,
-                'requested_at' => now(),
-            ]);
-        });
+        $membershipService->createPurchaseRequest($member, $plan, $request->user(), $validated['request_reason'] ?? null);
 
         return redirect()
             ->route('member.memberships.index')
@@ -266,6 +257,7 @@ class MembershipController extends Controller
     public function storeRenewalRequest(
         Request $request,
         Membership $membership,
+        MembershipService $membershipService,
     ): RedirectResponse {
         $validated = $request->validate([
             'plan_id' => ['required', 'integer', Rule::exists('membership_plans', 'plan_id')],
@@ -273,67 +265,8 @@ class MembershipController extends Controller
         ]);
         $member = $this->memberForUser($request);
 
-        DB::transaction(function () use ($member, $membership, $request, $validated): void {
-            $lockedMember = Member::query()
-                ->whereKey($member->member_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-            $this->ensureMemberCanRequest($lockedMember);
-
-            $renewal = Membership::query()
-                ->whereKey($membership->membership_id)
-                ->where('member_id', $lockedMember->member_id)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if (! in_array($renewal->membership_status, ['Active', 'Expired'], true)) {
-                throw ValidationException::withMessages([
-                    'membership_id' => 'Only active or expired memberships can be renewed.',
-                ]);
-            }
-
-            $plan = MembershipPlan::query()
-                ->whereKey($validated['plan_id'])
-                ->lockForUpdate()
-                ->firstOrFail();
-            $this->ensurePlanIsActive($plan);
-
-            $hasOtherCurrentMembership = $lockedMember->memberships()
-                ->where('membership_id', '!=', $renewal->membership_id)
-                ->where('membership_status', 'Active')
-                ->whereDate('end_date', '>=', today()->toDateString())
-                ->lockForUpdate()
-                ->exists();
-
-            if ($hasOtherCurrentMembership) {
-                throw ValidationException::withMessages([
-                    'membership_id' => 'Renew the memberÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬ÃƒÂ¢Ã¢â‚¬Å¾Ã‚Â¢s current or most recent membership.',
-                ]);
-            }
-
-            $alreadyRenewed = $renewal->requests()
-                ->where('request_type', 'Renewal')
-                ->whereIn('request_status', ['Pending', 'Approved'])
-                ->lockForUpdate()
-                ->exists();
-
-            if ($alreadyRenewed) {
-                throw ValidationException::withMessages([
-                    'membership_id' => 'A renewal request is already pending or approved for this membership.',
-                ]);
-            }
-
-            MembershipRequest::create([
-                'member_id' => $lockedMember->member_id,
-                'membership_id' => $renewal->membership_id,
-                'plan_id' => $plan->plan_id,
-                'requested_by' => $request->user()->user_id,
-                'request_type' => 'Renewal',
-                'request_status' => 'Pending',
-                'request_reason' => $validated['request_reason'] ?? null,
-                'requested_at' => now(),
-            ]);
-        });
+        $plan = MembershipPlan::query()->findOrFail($validated['plan_id']);
+        $membershipService->createRenewalRequest($member, $membership, $plan, $request->user(), $validated['request_reason'] ?? null);
 
         return redirect()
             ->route('member.memberships.index')
@@ -399,6 +332,7 @@ class MembershipController extends Controller
         Request $request,
         MembershipRequest $membershipRequest,
         MembershipActivationService $activationService,
+        MembershipService $membershipService,
     ): RedirectResponse {
         $validated = $request->validate([
             'payment_confirmed' => ['required', 'accepted'],
@@ -408,7 +342,9 @@ class MembershipController extends Controller
             'decision_reason' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $createdMembership = DB::transaction(function () use (
+        $createdMembership = $membershipService->approveRequest($membershipRequest, $request->user(), $validated, $activationService);
+        /*
+        DB::transaction(function () use (
             $membershipRequest,
             $request,
             $validated,
@@ -450,19 +386,21 @@ class MembershipController extends Controller
             $lockedRequest->save();
 
             return $createdMembership;
-        });
+        }); */
 
         return redirect()
             ->route($this->routePrefix($request).'memberships.show', $createdMembership)
             ->with('success', 'Request approved; the membership and payment were recorded.');
     }
 
-    public function reject(Request $request, MembershipRequest $membershipRequest): RedirectResponse
+    public function reject(Request $request, MembershipRequest $membershipRequest, MembershipService $membershipService): RedirectResponse
     {
         $validated = $request->validate([
             'decision_reason' => ['nullable', 'string', 'max:2000'],
         ]);
 
+        $membershipService->rejectRequest($membershipRequest, $request->user(), $validated['decision_reason'] ?? null);
+        /*
         DB::transaction(function () use ($membershipRequest, $request, $validated): void {
             $lockedRequest = MembershipRequest::query()
                 ->whereKey($membershipRequest->request_id)
@@ -478,7 +416,7 @@ class MembershipController extends Controller
             $lockedRequest->reviewed_at = now();
             $lockedRequest->decision_reason = $validated['decision_reason'] ?? null;
             $lockedRequest->save();
-        });
+        }); */
 
         return redirect()
             ->route($this->routePrefix($request).'membership-requests.index')

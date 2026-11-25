@@ -193,6 +193,10 @@ class AttendanceManagementTest extends BaseTestCase
         $this->actingAs($admin)
             ->put(route('admin.attendance.capacity.update'), ['maximum_capacity' => 1])
             ->assertRedirect(route('admin.attendance.index'));
+        $this->get(route('admin.attendance.index'))
+            ->assertOk()
+            ->assertSee('Save capacity')
+            ->assertSee('At capacity. Valid check-ins are still allowed.');
 
         $this->actingAs($staff)
             ->get(route('staff.attendance.occupancy'))
@@ -202,7 +206,6 @@ class AttendanceManagementTest extends BaseTestCase
                 'maximum_capacity' => 1,
                 'at_capacity' => true,
             ]);
-
         $this->actingAs($secondMemberUser)
             ->post(route('member.attendance.check-in'))
             ->assertRedirect(route('member.attendance.index'));
@@ -215,6 +218,12 @@ class AttendanceManagementTest extends BaseTestCase
                 'maximum_capacity' => 1,
                 'at_capacity' => true,
             ]);
+        $this->get(route('staff.attendance.index', ['status' => 'open']))
+            ->assertOk()
+            ->assertSee('2 sessions found')
+            ->assertSee('Over capacity. Valid check-ins are still allowed.')
+            ->assertSee(route('staff.attendance.check-out', $staffAttendance))
+            ->assertDontSee('Save capacity');
 
         $this->post(route('staff.attendance.check-out', $staffAttendance))
             ->assertRedirect(route('staff.attendance.index'));

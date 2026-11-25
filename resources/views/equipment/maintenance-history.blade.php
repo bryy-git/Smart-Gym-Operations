@@ -2,8 +2,10 @@
 
 @section('title', 'Maintenance History')
 
+@section('breadcrumb-parent-label', $equipment->equipment_name)
+@section('breadcrumb-parent-url', route($routePrefix.'equipment.show', $equipment))
+
 @section('content')
-<p class="breadcrumb"><a href="{{ route($routePrefix.'equipment.show', $equipment) }}">{{ $equipment->equipment_name }}</a> / Maintenance history</p>
 <h1>Maintenance history: {{ $equipment->equipment_name }}</h1>
 <section class="card">
     @if ($records->isEmpty())
@@ -14,7 +16,7 @@
                 <h2>#{{ $record->maintenance_id }} &#8212; {{ $record->maintenance_status }}</h2>
                 <p><strong>Reported:</strong> {{ $record->reported_at->format('M j, Y g:i A') }} by {{ $record->reporter->first_name }} {{ $record->reporter->last_name }}</p>
                 <p><strong>Issue:</strong> {{ $record->issue_description }}</p>
-                <p><strong>Action details:</strong> {{ $record->action_details ?? '&#8212;' }}</p>
+                <p><strong>Action details:</strong> {{ filled($record->action_details) ? $record->action_details : 'N/A' }}</p>
                 <p><strong>Resolved:</strong> {{ $record->resolved_at?->format('M j, Y g:i A') ?? 'Not resolved' }}</p>
                 <form method="POST" action="{{ route($routePrefix.'equipment.maintenance.update', [$equipment, $record]) }}">
                     @csrf

@@ -1,4 +1,4 @@
-@extends('layouts.account')
+@extends(match ($user->role) { 'Admin' => 'layouts.admin', 'Staff' => 'layouts.staff', default => 'layouts.account' })
 
 @section('title', 'View profile')
 
@@ -26,8 +26,8 @@
             <div><span>Email</span><strong>{{ $user->email }}</strong></div>
             <div><span>Role</span><strong>{{ $user->role }}</strong></div>
             @if ($member)
-                <div><span>Phone</span><strong>{{ $member->phone ?: 'Not provided' }}</strong></div>
-                <div><span>Date of birth</span><strong>{{ $member->date_of_birth?->format('F j, Y') ?: 'Not provided' }}</strong></div>
+                <div><span>Phone</span><strong>{{ $member->phone ?: 'N/A' }}</strong></div>
+                <div><span>Date of birth</span><strong>{{ $member->date_of_birth?->format('F j, Y') ?: 'N/A' }}</strong></div>
             @endif
         </section>
     </div>

@@ -19,6 +19,10 @@ class MembershipPlanController extends Controller
             'status' => ['nullable', Rule::in(['Active', 'Inactive'])],
         ]);
         $routePrefix = $this->routePrefix($request);
+        $planCounts = MembershipPlan::query()
+            ->selectRaw('plan_status, COUNT(*) AS total')
+            ->groupBy('plan_status')
+            ->pluck('total', 'plan_status');
 
         $plans = MembershipPlan::query()
             ->when(
@@ -32,6 +36,7 @@ class MembershipPlanController extends Controller
         return view('membership-plans.index', [
             'routePrefix' => $routePrefix,
             'plans' => $plans,
+            'planCounts' => $planCounts,
             'status' => $validated['status'] ?? '',
         ]);
     }
