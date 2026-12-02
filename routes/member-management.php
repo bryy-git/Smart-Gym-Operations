@@ -20,6 +20,8 @@ foreach (['admin', 'staff'] as $audience) {
                 ->name('members.status.update');
             Route::get('/members/{member}/edit', 'edit')->whereNumber('member')->name('members.edit');
             Route::put('/members/{member}', 'update')->whereNumber('member')->name('members.update');
+            Route::patch('/members/{member}/rfid-card', 'updateRfidCard')
+                ->whereNumber('member')->name('members.rfid-card.update');
             Route::get('/members/{member}', 'show')->whereNumber('member')->name('members.show');
         });
 }

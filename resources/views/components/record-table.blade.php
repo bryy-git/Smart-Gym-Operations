@@ -1,4 +1,4 @@
-@props(['id', 'heading', 'records', 'columns', 'noun', 'filtered' => false, 'empty'])
+@props(['id', 'heading', 'records', 'columns', 'noun', 'filtered' => false, 'empty', 'paginationView' => null])
 
 <section {{ $attributes->class('record-directory-panel') }} aria-labelledby="{{ $id }}">
     <div class="record-directory-toolbar">
@@ -31,7 +31,7 @@
             </tbody>
         </table>
         @if ($records->hasPages())
-            <div class="record-directory-pagination">{{ $records->links() }}</div>
+            <div class="record-directory-pagination">{{ $records->links($paginationView) }}</div>
         @endif
     @endif
 </section>

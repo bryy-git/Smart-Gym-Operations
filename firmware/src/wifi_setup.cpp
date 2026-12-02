@@ -1,0 +1,247 @@
+#include <Arduino.h>
+#include <HTTPClient.h>
+#include <Preferences.h>
+#include <WiFi.h>
+#include "network_config.h"
+#include "wifi_setup.h"
+
+namespace {
+constexpr unsigned long connectTimeoutMs = 18000;
+constexpr unsigned long frameTimeoutMs = 3000;
+constexpr size_t maxEndpointLength = 200;
+constexpr size_t maxFrameLength = 2 * (32 + 64 + maxEndpointLength) + 2;
+
+struct Credentials {
+    char ssid[33] = {};
+    char password[65] = {};
+    char endpoint[maxEndpointLength + 1] = {};
+};
+
+Credentials current;
+Credentials candidate;
+String frame;
+String pendingSettings;
+bool receiving = false;
+bool connecting = false;
+unsigned long frameStartedAt = 0;
+unsigned long connectionStartedAt = 0;
+
+int hexValue(char value)
+{
+    if (value >= '0' && value <= '9') return value - '0';
+    if (value >= 'a' && value <= 'f') return value - 'a' + 10;
+    if (value >= 'A' && value <= 'F') return value - 'A' + 10;
+    return -1;
+}
+
+bool decodeHex(const String &encoded, char *output, size_t capacity)
+{
+    const size_t length = encoded.length();
+    if (length % 2 != 0 || length / 2 >= capacity) return false;
+
+    for (size_t i = 0; i < length; i += 2) {
+        const int high = hexValue(encoded[i]);
+        const int low = hexValue(encoded[i + 1]);
+        if (high < 0 || low < 0 || (high == 0 && low == 0)) return false;
+        output[i / 2] = static_cast<char>(high * 16 + low);
+    }
+    output[length / 2] = '\0';
+    return true;
+}
+
+bool validLanEndpoint(const String &url)
+{
+    if (!url.startsWith("http://") || !url.endsWith("/api/rfid/scans") ||
+        url.indexOf('?') >= 0 || url.indexOf('#') >= 0 || url.indexOf('@') >= 0) return false;
+
+    for (unsigned int index = 0; index < url.length(); ++index) {
+        if (url[index] <= ' ' || url[index] > '~' || url[index] == '\\') return false;
+    }
+
+    const String authority = url.substring(7, url.indexOf('/', 7));
+    const int colon = authority.indexOf(':');
+    if (colon >= 0) {
+        const String portText = authority.substring(colon + 1);
+        char *portEnd;
+        const long port = strtol(portText.c_str(), &portEnd, 10);
+        if (*portEnd != '\0' || port < 1 || port > 65535) return false;
+    }
+
+    IPAddress address;
+    if (!address.fromString(authority.substring(0, colon < 0 ? authority.length() : colon).c_str())) return false;
+    return address[0] == 10 || (address[0] == 192 && address[1] == 168) ||
+        (address[0] == 172 && address[1] >= 16 && address[1] <= 31);
+}
+
+bool decodeCredentials(const String &encoded, Credentials &credentials)
+{
+    const int separator = encoded.indexOf(':');
+    const int endpointSeparator = separator >= 0 ? encoded.indexOf(':', separator + 1) : -1;
+    if (separator <= 0 ||
+        !decodeHex(encoded.substring(0, separator), credentials.ssid, sizeof(credentials.ssid)) ||
+        !decodeHex(encoded.substring(separator + 1, endpointSeparator < 0 ? encoded.length() : endpointSeparator),
+                   credentials.password, sizeof(credentials.password))) {
+        return false;
+    }
+
+    if (endpointSeparator >= 0) {
+        if (!decodeHex(encoded.substring(endpointSeparator + 1), credentials.endpoint, sizeof(credentials.endpoint)) ||
+            !validLanEndpoint(credentials.endpoint)) return false;
+    } else {
+        // Older saved configurations contain just the SSID and password.
+        strlcpy(credentials.endpoint, serverAttendanceUrl, sizeof(credentials.endpoint));
+    }
+
+    const size_t length = strlen(credentials.password);
+    if (length == 0) return true;
+    if (length < 8) return false;
+    for (size_t i = 0; i < length; ++i) {
+        const char value = credentials.password[i];
+        if (value < ' ' || value > '~' || (length == 64 && hexValue(value) < 0)) return false;
+    }
+    return true;
+}
+
+void connectWifi(const Credentials &credentials)
+{
+    WiFi.begin(credentials.ssid, credentials.password);
+}
+
+void startTrial()
+{
+    if (connecting) {
+        Serial.println("RFID-WIFI BUSY");
+    } else if (!decodeCredentials(frame, candidate)) {
+        Serial.println("RFID-WIFI INVALID");
+    } else {
+        pendingSettings = frame;
+        connecting = true;
+        connectionStartedAt = millis();
+        WiFi.setAutoReconnect(false);
+        WiFi.disconnect();
+        connectWifi(candidate);
+    }
+    if (!connecting) candidate = Credentials{};
+    frame = "";
+}
+} // namespace
+
+const char *attendanceEndpoint()
+{
+    return current.endpoint;
+}
+
+static int checkAttendanceApiAt(const char *endpoint)
+{
+    String healthUrl = endpoint;
+    const int lastSlash = healthUrl.lastIndexOf('/');
+    if (lastSlash < 0 || !healthUrl.endsWith("/rfid/scans")) return -1;
+    healthUrl.remove(lastSlash + 1);
+    healthUrl += "health";
+
+    HTTPClient request;
+    request.setConnectTimeout(2500);
+    request.setTimeout(2500);
+    if (!request.begin(healthUrl)) return -1;
+    request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
+    request.addHeader("Accept", "application/json");
+    const int result = request.GET();
+    request.end();
+    return result;
+}
+
+int checkAttendanceApi()
+{
+    return checkAttendanceApiAt(attendanceEndpoint());
+}
+
+void connectSavedWifi()
+{
+    strlcpy(current.ssid, wifiName, sizeof(current.ssid));
+    strlcpy(current.password, wifiPassword, sizeof(current.password));
+    strlcpy(current.endpoint, serverAttendanceUrl, sizeof(current.endpoint));
+    Preferences preferences;
+    if (preferences.begin("rfid-wifi", true)) {
+        Credentials saved;
+        if (decodeCredentials(preferences.getString("settings"), saved)) current = saved;
+        preferences.end();
+    }
+
+    WiFi.persistent(false);
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    connectWifi(current);
+}
+
+bool handleWifiSetupByte(int byte)
+{
+    if (receiving) {
+        if (byte == '\n') {
+            receiving = false;
+            startTrial();
+        } else if (frame.length() < maxFrameLength) {
+            frame += static_cast<char>(byte);
+        } else {
+            receiving = false;
+            frame = "";
+            Serial.println("RFID-WIFI INVALID");
+        }
+        return true;
+    }
+
+    if (byte == '?') {
+        Serial.println("RFID-WIFI READY 3");
+        return true;
+    }
+    if (byte != 'W') return false;
+
+    receiving = true;
+    frameStartedAt = millis();
+    frame = "";
+    return true;
+}
+
+bool wifiSetupInProgress()
+{
+    if (receiving && millis() - frameStartedAt >= frameTimeoutMs) {
+        receiving = false;
+        frame = "";
+        Serial.println("RFID-WIFI INVALID");
+    }
+    if (!connecting) return receiving;
+
+    const bool connected = millis() - connectionStartedAt >= 500 &&
+        WiFi.status() == WL_CONNECTED && WiFi.SSID() == candidate.ssid;
+    if (!connected && millis() - connectionStartedAt < connectTimeoutMs) return true;
+
+    const int serverStatus = connected ? checkAttendanceApiAt(candidate.endpoint) : -1;
+    bool saved = false;
+    if (serverStatus == HTTP_CODE_OK) {
+        Preferences preferences;
+        if (preferences.begin("rfid-wifi", false)) {
+            saved = preferences.putString("settings", pendingSettings) == pendingSettings.length();
+            preferences.end();
+        }
+    }
+    if (saved) {
+        current = candidate;
+        Serial.println("RFID-WIFI SAVED");
+    } else {
+        WiFi.disconnect();
+        connectWifi(current);
+        if (!connected) {
+            Serial.println("RFID-WIFI FAILED");
+        } else if (serverStatus == HTTP_CODE_UNAUTHORIZED) {
+            Serial.println("RFID-WIFI AUTH-ERROR");
+        } else if (serverStatus != HTTP_CODE_OK) {
+            Serial.println("RFID-WIFI SERVER-ERROR");
+        } else {
+            Serial.println("RFID-WIFI STORAGE-ERROR");
+        }
+    }
+    WiFi.setAutoReconnect(true);
+    connecting = false;
+    candidate = Credentials{};
+    pendingSettings = "";
+    return receiving;
+}

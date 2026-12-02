@@ -1,0 +1,3 @@
+/.pio/
+/platformio.local.ini
+/include/network_config.h

@@ -54,8 +54,8 @@ class OperatingScheduleController extends Controller
                 ->groupBy('day_of_week'),
             'dayNames' => self::DAY_NAMES,
             'closures' => $closureAnnouncementService->relevant()
-                ->with('creator')
                 ->get(),
+            'today' => now()->setTimezone('Asia/Manila'),
             'routePrefix' => $this->routePrefix($request),
         ]);
     }

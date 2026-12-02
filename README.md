@@ -2,7 +2,7 @@
 
 A web-based gym operations management system built with Laravel.
 SmartGym Operations brings member management, memberships, payments,
-attendance, equipment monitoring, operating schedules, and notifications
+attendance, operating schedules, and notifications
 into one centralized application.
 
 > **Project status:** Active development\
@@ -34,8 +34,7 @@ and configuration may evolve as development continues.
 
   **Staff**                           Assist with member services,
                                       memberships, payments, attendance,
-                                      equipment, and other assigned
-                                      operational tasks.
+                                      and other operational tasks.
 
   **Member**                          View personal membership and
                                       payment information, manage account
@@ -79,6 +78,12 @@ Access to pages and actions is controlled by role-based authorization.
     with memberships.
 -   Payment records capture the operator, payment method, date, optional
     reference, and notes.
+-   **Download PDF** exports all payments matching the applied search,
+    method, and date range. Install the renderer into the project's storage
+    with `python -m pip install --target storage/app/payment-pdf-packages -r scripts/requirements.txt`.
+    Use the same Python interpreter for installation and PDF generation. If
+    the web server cannot find Python on its PATH, set `PAYMENT_PDF_PYTHON`
+    in `.env` to the full path of that interpreter.
 -   Members can view their own payment history, payment details, and
     printable receipts.
 -   Staff can submit refund requests.
@@ -105,18 +110,6 @@ Access to pages and actions is controlled by role-based authorization.
     capacity without blocking check-in.
 -   Open attendance sessions can be automatically closed at the
     configured closing time when the Laravel scheduler is running.
-
-### Equipment and Maintenance
-
--   Admin and Staff can add, edit, search, and filter equipment.
--   Equipment statuses include Available, Under Maintenance, and
-    Unavailable.
--   Staff and Admin can report equipment issues and update maintenance
-    records.
--   Reporting an issue marks equipment as Under Maintenance.
--   Equipment and maintenance history are retained.
--   Admin and Staff can record dated equipment usage, which supports
-    usage-threshold alerts.
 
 ### Operating Schedules and Gym Closures
 

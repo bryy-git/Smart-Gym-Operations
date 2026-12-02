@@ -17,14 +17,15 @@
         fn ($interval) => (int) round($interval * $lastAttendanceIndex / max(1, $attendanceLabelIntervals)),
         range(0, $attendanceLabelIntervals),
     );
-    $attendanceDateFormat = $attendanceChartEnd->year === $attendance['asOf']->year ? 'M j' : 'M j, Y';
+    $attendanceDateFormat = $attendanceChartEnd->year === $attendanceToday->year ? 'M j' : 'M j, Y';
+    $attendanceUnit = $attendanceDaysPerPoint === 1 ? 'member' : 'member visit';
     $attendanceRangeLabel = $attendanceChartEnd->format($attendanceDateFormat);
     if (! $attendanceChartStart->isSameDay($attendanceChartEnd)) {
         $attendanceStartFormat = $attendanceChartStart->year === $attendanceChartEnd->year ? 'M j' : 'M j, Y';
         $attendanceRangeLabel = $attendanceChartStart->format($attendanceStartFormat).' – '.$attendanceRangeLabel;
     }
     $attendanceResetUrl = ($attendanceDates !== [] || $attendanceDays !== 7)
-        ? route('admin.dashboard', ['revenue_range' => $revenueMonths]).'#gym-activity'
+        ? route($routePrefix.'.dashboard', ['revenue_range' => $revenueMonths]).'#gym-activity'
         : null;
 
     $paymentTickStep = max(1, ceil($maxMonthlyPayments / 4));
@@ -50,14 +51,14 @@
                     </button>
                 @endif
             </figcaption>
-            <form class="admin-attendance-filter" id="attendance-date-filter" action="{{ route('admin.dashboard') }}#gym-activity" method="get" autocomplete="off" aria-label="Filter gym attendance by date">
+            <form class="admin-attendance-filter" id="attendance-date-filter" action="{{ route($routePrefix.'.dashboard') }}#gym-activity" method="get" autocomplete="off" aria-label="Filter gym attendance by date">
                 <input type="hidden" name="revenue_range" value="{{ $revenueMonths }}">
                 @foreach (['attendance_from' => ['Start date', $attendanceChartStart], 'attendance_to' => ['End date', $attendanceChartEnd]] as $name => [$label, $date])
                     <div class="admin-attendance-filter-field">
                         <label for="{{ $name }}">{{ $label }}</label>
                         <input type="date" id="{{ $name }}" name="{{ $name }}"
                             value="{{ array_key_exists($name, $attendanceDates) ? (is_string($attendanceDates[$name]) ? $attendanceDates[$name] : '') : $date->toDateString() }}"
-                            max="{{ $attendance['asOf']->toDateString() }}" required
+                            max="{{ $attendanceToday->toDateString() }}" required
                             @if ($attendanceDateErrors->has($name)) aria-invalid="true" aria-describedby="{{ $name }}-error" @endif>
                         @if ($attendanceDateErrors->has($name))
                             <span id="{{ $name }}-error" class="admin-attendance-filter-error">{{ $attendanceDateErrors->first($name) }}</span>
@@ -106,7 +107,7 @@
                 <div class="admin-line-chart" aria-hidden="true">
                     <div class="admin-attendance-chart-meta">
                         <span class="admin-attendance-axis-title">
-                            {{ $attendanceDaysPerPoint === 1 ? 'Daily check-ins' : 'Check-ins per period (up to '.$attendanceDaysPerPoint.' days)' }}
+                            {{ $attendanceDaysPerPoint === 1 ? 'Unique members per day' : 'Daily attendance totals (up to '.$attendanceDaysPerPoint.' days per period)' }}
                         </span>
                     </div>
                     <div class="admin-attendance-plot">
@@ -121,7 +122,7 @@
                             @endif
                             @foreach ($attendanceChart as $index => $point)
                                 <circle class="admin-chart-dot" cx="{{ $attendanceChartX($index) }}" cy="{{ 220 - (($point['value'] / $attendanceMax) * 180) }}" r="{{ $lastAttendanceIndex < 14 ? 5 : 3 }}">
-                                    <title>{{ $point['detail'] }}: {{ $point['value'] }} {{ Str::plural('check-in', $point['value']) }}</title>
+                                    <title>{{ $point['detail'] }}: {{ $point['value'] }} {{ Str::plural($attendanceUnit, $point['value']) }}</title>
                                 </circle>
                             @endforeach
                         </svg>
@@ -136,11 +137,12 @@
                     </div>
                     <span class="admin-attendance-axis-title admin-attendance-axis-title--date">{{ $attendanceDaysPerPoint === 1 ? 'Date' : 'Period start date' }}</span>
                 </div>
+                <p class="admin-chart-footnote">Each member counts once per day (Philippine time).</p>
                 <details class="admin-overview-chart-values">
                     <summary>Attendance data</summary>
                     <dl>
                         @foreach ($attendanceChart as $point)
-                            <div><dt>{{ $point['detail'] }}</dt><dd>{{ $point['value'] }} {{ Str::plural('check-in', $point['value']) }}</dd></div>
+                            <div><dt>{{ $point['detail'] }}</dt><dd>{{ $point['value'] }} {{ Str::plural($attendanceUnit, $point['value']) }}</dd></div>
                         @endforeach
                     </dl>
                 </details>
@@ -150,7 +152,7 @@
         <figure id="payment-trends" class="admin-overview-card admin-overview-chart">
             <figcaption class="admin-chart-heading">
                 <h3>Payments received</h3>
-                <form class="admin-overview-payment-filter" method="get" action="{{ route('admin.dashboard') }}#payment-trends">
+                <form class="admin-overview-payment-filter" method="get" action="{{ route($routePrefix.'.dashboard') }}#payment-trends">
                     @if ($hasCustomAttendanceRange)
                         <input type="hidden" name="attendance_from" value="{{ $attendanceChartStart->toDateString() }}">
                         <input type="hidden" name="attendance_to" value="{{ $attendanceChartEnd->toDateString() }}">

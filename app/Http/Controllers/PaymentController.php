@@ -10,25 +10,92 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\Rule;
+use RuntimeException;
 
 class PaymentController extends Controller
 {
     public function index(Request $request): View
     {
-        $validated = $request->validate([
+        $filters = $this->paymentFilters($request);
+        $payments = $this->filteredPayments($filters)
+            ->with('membership.member.user')
+            ->paginate(15)
+            ->appends($request->query());
+
+        return view('payments.index', [
+            'routePrefix' => $this->routePrefix($request),
+            'payments' => $payments,
+            'paymentFilters' => $filters,
+            'search' => $filters['search'] ?? '',
+            'method' => $filters['method'] ?? '',
+            'dateFrom' => $filters['date_from'] ?? '',
+            'dateTo' => $filters['date_to'] ?? '',
+        ]);
+    }
+
+    public function downloadPdf(Request $request): Response|RedirectResponse
+    {
+        $filters = $this->paymentFilters($request);
+        $generatedAt = now();
+        $rows = [];
+
+        foreach ($this->filteredPayments($filters)->with('membership.member')->lazy() as $payment) {
+            $member = $payment->membership->member;
+            $rows[] = [
+                'member' => trim($member->first_name.' '.$member->last_name),
+                'received' => $payment->payment_date->format('M j, Y g:i A'),
+                'plan' => $payment->membership->plan_name_snapshot,
+                'method' => $payment->payment_method,
+                'reference' => $payment->reference_number,
+                'amount' => $payment->amount,
+            ];
+        }
+
+        try {
+            $pdf = Process::timeout(60)->env(['PYTHONPATH' => config('payment_reports.packages')])->input(json_encode([
+                'generated_at' => $generatedAt->format('M j, Y g:i A T'),
+                'filters' => (object) $filters,
+                'rows' => $rows,
+            ], JSON_THROW_ON_ERROR))->run([
+                config('payment_reports.python'),
+                base_path('scripts/payment_report_pdf.py'),
+                public_path('images/logo.png'),
+            ])->throw()->output();
+        } catch (RuntimeException $exception) {
+            report($exception);
+
+            return redirect()->route($this->routePrefix($request).'payments.index', $filters)
+                ->with('error', 'The payment PDF could not be generated. Please try again.');
+        }
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'attachment; filename="payments-'.$generatedAt->toDateString().'.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    private function paymentFilters(Request $request): array
+    {
+        return array_filter($request->validate([
             'search' => ['nullable', 'string', 'max:190'],
             'method' => ['nullable', Rule::in(['Cash', 'GCash', 'Card', 'Other'])],
-        ]);
-        $routePrefix = $this->routePrefix($request);
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]), fn ($value): bool => $value !== null && $value !== '');
+    }
 
-        $payments = Payment::query()
-            ->with(['membership.member.user', 'receiver'])
+    private function filteredPayments(array $filters): Builder
+    {
+        return Payment::query()
             ->when(
-                ! empty($validated['search']),
-                function (Builder $query) use ($validated): void {
-                    $pattern = '%'.mb_strtolower($validated['search']).'%';
+                isset($filters['search']),
+                function (Builder $query) use ($filters): void {
+                    $pattern = '%'.mb_strtolower($filters['search']).'%';
                     $query->where(function (Builder $payments) use ($pattern): void {
                         $payments
                             ->whereRaw('LOWER(reference_number) LIKE ?', [$pattern])
@@ -48,20 +115,19 @@ class PaymentController extends Controller
                 },
             )
             ->when(
-                ! empty($validated['method']),
-                fn (Builder $query): Builder => $query->where('payment_method', $validated['method']),
+                $filters['method'] ?? null,
+                fn (Builder $query, string $method): Builder => $query->where('payment_method', $method),
+            )
+            ->when(
+                $filters['date_from'] ?? null,
+                fn (Builder $query, string $from): Builder => $query->where('payment_date', '>=', Carbon::parse($from)->startOfDay()),
+            )
+            ->when(
+                $filters['date_to'] ?? null,
+                fn (Builder $query, string $to): Builder => $query->where('payment_date', '<', Carbon::parse($to)->addDay()->startOfDay()),
             )
             ->orderByDesc('payment_date')
-            ->orderByDesc('payment_id')
-            ->paginate(15)
-            ->appends($request->query());
-
-        return view('payments.index', [
-            'routePrefix' => $routePrefix,
-            'payments' => $payments,
-            'search' => $validated['search'] ?? '',
-            'method' => $validated['method'] ?? '',
-        ]);
+            ->orderByDesc('payment_id');
     }
 
     public function create(Request $request): View

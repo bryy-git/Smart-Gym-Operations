@@ -1,49 +1,89 @@
-﻿@extends($routePrefix === 'staff.' ? 'layouts.staff' : 'layouts.account')
+@extends($routePrefix === 'staff.' ? 'layouts.staff' : 'layouts.account')
 
-@section('title', 'Operating Hours & Closures')
+@section('title', 'Gym Hours')
 
 @section('content')
-<h1>Operating Hours</h1>
-<section class="card">
-    <div class="table-scroll">
-        <table>
-            <thead><tr><th>Day</th><th>Hours</th></tr></thead>
-            <tbody>
-            @foreach ($dayNames as $day => $dayName)
-                @php($daySchedules = $schedules->get($day, collect()))
-                <tr>
-                    <th scope="row">{{ $dayName }}</th>
-                    <td>
-                        @if ($daySchedules->isEmpty())
-                            Closed
-                        @else
-                            @foreach ($daySchedules as $schedule)
-                                {{ substr($schedule->opening_time, 0, 5) }}&#8211;{{ substr($schedule->closing_time, 0, 5) }}@if (! $loop->last), @endif
-                            @endforeach
-                        @endif
-                    </td>
-                </tr>
-            @endforeach
-            </tbody>
-        </table>
+<div class="record-directory gym-hours-page">
+    <header class="record-directory-heading">
+        <div>
+            <h1>Gym Hours</h1>
+            <p>Philippine time (UTC+8)</p>
+        </div>
+    </header>
+
+    <div class="gym-hours-layout">
+        <section class="record-directory-panel" aria-labelledby="gym-weekly-hours">
+            <div class="record-directory-list-heading gym-hours-panel-heading">
+                <h2 id="gym-weekly-hours">Weekly schedule</h2>
+            </div>
+            <table class="gym-hours-table" aria-labelledby="gym-weekly-hours">
+                <thead>
+                    <tr><th scope="col">Day</th><th scope="col">Regular hours</th></tr>
+                </thead>
+                <tbody>
+                    @foreach ($dayNames as $day => $dayName)
+                        @php
+                            $daySchedules = $schedules->get($day, collect());
+                            $isToday = $day === $today->dayOfWeekIso;
+                        @endphp
+                        <tr @class(['gym-hours-current-day' => $isToday])>
+                            <th scope="row">
+                                <span class="gym-hours-day">
+                                    {{ $dayName }}
+                                    @if ($isToday)
+                                        <span class="record-directory-status record-directory-status-active">Today</span>
+                                    @endif
+                                </span>
+                            </th>
+                            <td>
+                                @if ($daySchedules->isEmpty())
+                                    <span class="record-directory-meta">Closed</span>
+                                @else
+                                    <div class="gym-hours-intervals">
+                                        @foreach ($daySchedules as $schedule)
+                                            @php
+                                                $opens = $today->copy()->setTimeFromTimeString($schedule->opening_time);
+                                                $closes = $today->copy()->setTimeFromTimeString($schedule->closing_time);
+                                            @endphp
+                                            <span><time datetime="{{ $opens->format('H:i') }}">{{ $opens->format('g:i A') }}</time>–<time datetime="{{ $closes->format('H:i') }}">{{ $closes->format('g:i A') }}</time></span>
+                                        @endforeach
+                                    </div>
+                                @endif
+                            </td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </section>
+
+        <section class="record-directory-panel" aria-labelledby="gym-closure-notices">
+            <div class="record-directory-list-heading gym-hours-panel-heading">
+                <h2 id="gym-closure-notices">Closure notices</h2>
+            </div>
+            @forelse ($closures as $closure)
+                @php
+                    $starts = $closure->start_datetime->setTimezone($today->timezone);
+                    $ends = $closure->end_datetime->setTimezone($today->timezone);
+                @endphp
+                <article class="record-directory-entry gym-hours-closure">
+                    <div class="record-directory-list-heading">
+                        <h3>{{ $closure->title }}</h3>
+                        <span @class(['record-directory-status', 'record-directory-status-attention' => $closure->display_status === 'Active'])>{{ $closure->display_status === 'Active' ? 'In effect' : 'Scheduled' }}</span>
+                    </div>
+                    <p class="record-directory-meta">
+                        <time datetime="{{ $starts->toIso8601String() }}">{{ $starts->format('D, M j · g:i A') }}</time>
+                        to <time datetime="{{ $ends->toIso8601String() }}">{{ $ends->format($starts->isSameDay($ends) ? 'g:i A' : 'D, M j · g:i A') }}</time>
+                    </p>
+                    @if (filled($closure->reason))
+                        <p class="gym-hours-closure-details">{{ $closure->reason }}</p>
+                    @endif
+                </article>
+            @empty
+                <div class="record-directory-entry">
+                    <p class="record-directory-meta">No active or upcoming closures.</p>
+                </div>
+            @endforelse
+        </section>
     </div>
-</section>
-
-<section class="card">
-    <h2>Upcoming and active closure announcements</h2>
-    @if ($closures->isEmpty())
-        <p class="muted">There are no upcoming or active closure announcements.</p>
-    @else
-        @foreach ($closures as $closure)
-            <article>
-                <h3>{{ $closure->title }} <span class="status">{{ $closure->display_status }}</span></h3>
-                <p><strong>{{ $closure->start_datetime->format('M j, Y g:i A') }} &#8211; {{ $closure->end_datetime->format('M j, Y g:i A') }}</strong></p>
-                @if ($closure->reason)
-                    <p>{{ $closure->reason }}</p>
-                @endif
-            </article>
-        @endforeach
-    @endif
-</section>
+</div>
 @endsection
-

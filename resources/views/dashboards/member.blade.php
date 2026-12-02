@@ -13,8 +13,10 @@
 
     @if (! $member)
         <p class="record-directory-panel member-dashboard-card" role="status">No member profile is linked to this account yet. Contact gym staff for assistance.</p>
-    @else
-        <div class="member-dashboard-grid">
+    @endif
+
+    <div @class(['member-dashboard-summary', 'member-dashboard-summary-single' => ! $member])>
+        @if ($member)
             <section class="record-directory-panel member-dashboard-card" aria-labelledby="member-dashboard-membership">
                 <div class="record-directory-list-heading">
                     <h2 id="member-dashboard-membership">Membership</h2>
@@ -55,17 +57,50 @@
                 </div>
             </section>
 
-            <section class="record-directory-panel member-dashboard-card" aria-labelledby="member-dashboard-attendance">
-                <div class="record-directory-list-heading"><h2 id="member-dashboard-attendance">Attendance status</h2></div>
-                <p class="member-dashboard-plan">{{ $openAttendance ? 'Checked in' : 'Not checked in' }}</p>
-                @if ($openAttendance)
-                    <p class="record-directory-meta">Since <time datetime="{{ $openAttendance->check_in_at->toIso8601String() }}">{{ $openAttendance->check_in_at->format('M j, Y g:i A') }}</time></p>
-                @endif
-                <div class="record-directory-actions">
-                    <a class="record-directory-button" href="{{ route('member.attendance.index') }}">Go to Attendance</a>
+            @include('dashboards.partials.member-gym-hours')
+        @endif
+
+        <section class="record-directory-panel member-dashboard-card member-dashboard-occupancy" aria-labelledby="member-dashboard-occupancy">
+            <h2 id="member-dashboard-occupancy">People in the gym now</h2>
+            <p id="occupancy-value" data-occupancy-endpoint="{{ route('member.attendance.occupancy') }}" aria-live="polite">{{ number_format($currentOccupancy) }}</p>
+            <p class="record-directory-meta">Based on active check-ins</p>
+            <p id="occupancy-error" class="record-directory-meta" role="status" hidden>Could not refresh. Showing the last available count.</p>
+        </section>
+    </div>
+
+    @if ($member)
+        @include('dashboards.partials.member-attendance-calendar')
+
+        <section class="record-directory-panel member-dashboard-card" aria-labelledby="member-dashboard-recent-visits">
+            <div class="record-directory-list-heading">
+                <h2 id="member-dashboard-recent-visits">Recent visits</h2>
+                <a href="{{ route('member.attendance.index') }}">View attendance history</a>
+            </div>
+            <p class="record-directory-meta"><strong>{{ number_format($attendanceCount) }}</strong> {{ Str::plural('visit', $attendanceCount) }} in the last 30 days</p>
+
+            @forelse ($recentAttendance->groupBy(fn ($visit) => $visit->check_in_at->toDateString()) as $date => $visits)
+                <div class="member-dashboard-visit-group">
+                    <h3 class="member-dashboard-visit-date"><time datetime="{{ $date }}">{{ $visits->first()->check_in_at->format('M j, Y') }}</time></h3>
+                    <ul class="member-dashboard-visit-list" role="list">
+                        @foreach ($visits as $visit)
+                            <li class="member-dashboard-visit">
+                                <span class="visually-hidden">Checked in at</span>
+                                <time datetime="{{ $visit->check_in_at->toIso8601String() }}">{{ $visit->check_in_at->format('g:i A') }}</time>
+                                @if ($visit->check_out_at)
+                                    <span aria-hidden="true">–</span>
+                                    <span class="visually-hidden">Checked out at</span>
+                                    <time datetime="{{ $visit->check_out_at->toIso8601String() }}">{{ $visit->check_out_at->isSameDay($visit->check_in_at) ? $visit->check_out_at->format('g:i A') : $visit->check_out_at->format('M j, Y g:i A') }}</time>
+                                @else
+                                    <span class="record-directory-status record-directory-status-active">Open</span>
+                                @endif
+                            </li>
+                        @endforeach
+                    </ul>
                 </div>
-            </section>
-        </div>
+            @empty
+                <p class="record-directory-meta">No visits yet.</p>
+            @endforelse
+        </section>
 
         @if ($relevantClosures->isNotEmpty())
             <section class="record-directory-panel member-dashboard-card" aria-labelledby="member-dashboard-notices">
@@ -93,33 +128,6 @@
             </section>
         @endif
 
-        <div class="member-dashboard-grid">
-            @include('dashboards.partials.member-attendance-calendar')
-            <section class="record-directory-panel member-dashboard-card" aria-labelledby="member-dashboard-recent-visits">
-                <div class="record-directory-list-heading">
-                    <h2 id="member-dashboard-recent-visits">Recent visits</h2>
-                    <a href="{{ route('member.attendance.index') }}">View attendance history</a>
-                </div>
-                <p class="record-directory-meta"><strong>{{ number_format($attendanceCount) }}</strong> {{ Str::plural('visit', $attendanceCount) }} in the last 30 days</p>
-                <ul class="member-dashboard-list">
-                    @forelse ($recentAttendance as $visit)
-                        <li class="member-dashboard-visit">
-                            <div>
-                                <time class="member-dashboard-visit-date" datetime="{{ $visit->check_in_at->toIso8601String() }}">{{ $visit->check_in_at->format('M j, Y') }}</time>
-                                <p class="record-directory-meta">Checked in at {{ $visit->check_in_at->format('g:i A') }}</p>
-                            </div>
-                            @if ($visit->check_out_at)
-                                <p class="record-directory-meta">Checked out <time datetime="{{ $visit->check_out_at->toIso8601String() }}">{{ $visit->check_out_at->isSameDay($visit->check_in_at) ? $visit->check_out_at->format('g:i A') : $visit->check_out_at->format('M j, Y g:i A') }}</time></p>
-                            @else
-                                <span class="record-directory-status record-directory-status-active">Open</span>
-                            @endif
-                        </li>
-                    @empty
-                        <li class="record-directory-meta">No visits yet.</li>
-                    @endforelse
-                </ul>
-            </section>
-        </div>
     @endif
 </div>
 @endsection

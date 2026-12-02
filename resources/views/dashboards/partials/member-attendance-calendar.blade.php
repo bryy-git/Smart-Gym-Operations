@@ -1,9 +1,9 @@
 <section class="record-directory-panel member-dashboard-card" aria-labelledby="member-dashboard-calendar">
     <div class="record-directory-list-heading">
         <h2 id="member-dashboard-calendar">Attendance activity</h2>
-        <form class="member-dashboard-year" method="GET" action="{{ route('member.dashboard') }}">
+        <form class="member-dashboard-year" method="GET" action="{{ route('member.dashboard') }}#member-dashboard-calendar">
             <label for="attendance-year">Year</label>
-            <select id="attendance-year" name="attendance_year">
+            <select id="attendance-year" name="attendance_year" data-member-calendar-year>
                 @foreach (range($today->year, $today->year - 5) as $year)
                     <option value="{{ $year }}" @selected($attendanceYear === $year)>{{ $year }}</option>
                 @endforeach

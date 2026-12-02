@@ -242,56 +242,6 @@ CREATE TABLE attendance_corrections (
     )
 ) ENGINE=InnoDB;
 
-CREATE TABLE equipment (
-    equipment_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    equipment_name VARCHAR(150) NOT NULL,
-    description TEXT NULL,
-    equipment_status ENUM('Available', 'Under Maintenance', 'Unavailable') NOT NULL DEFAULT 'Available',
-    usage_threshold INT UNSIGNED NULL,
-    created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    KEY idx_equipment_status (equipment_status)
-) ENGINE=InnoDB;
-
-CREATE TABLE maintenance_records (
-    maintenance_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    equipment_id BIGINT UNSIGNED NOT NULL,
-    reported_by BIGINT UNSIGNED NOT NULL,
-    issue_description TEXT NOT NULL,
-    maintenance_status ENUM('Reported', 'In Progress', 'Resolved') NOT NULL DEFAULT 'Reported',
-    action_details TEXT NULL,
-    reported_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    resolved_at DATETIME NULL,
-    updated_by BIGINT UNSIGNED NULL,
-    updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    KEY idx_maintenance_equipment_status (equipment_id, maintenance_status),
-    CONSTRAINT fk_maintenance_equipment
-      FOREIGN KEY (equipment_id) REFERENCES equipment(equipment_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_maintenance_reporter
-      FOREIGN KEY (reported_by) REFERENCES users(user_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_maintenance_updater
-      FOREIGN KEY (updated_by) REFERENCES users(user_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
-CREATE TABLE equipment_usage (
-    usage_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    equipment_id BIGINT UNSIGNED NOT NULL,
-    recorded_by BIGINT UNSIGNED NOT NULL,
-    usage_count INT UNSIGNED NOT NULL,
-    usage_date DATE NOT NULL,
-    notes TEXT NULL,
-    KEY idx_equipment_usage_equipment_date (equipment_id, usage_date),
-    CONSTRAINT fk_equipment_usage_equipment
-      FOREIGN KEY (equipment_id) REFERENCES equipment(equipment_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_equipment_usage_recorder
-      FOREIGN KEY (recorded_by) REFERENCES users(user_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT
-) ENGINE=InnoDB;
-
 CREATE TABLE notifications (
     notification_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     user_id BIGINT UNSIGNED NOT NULL,

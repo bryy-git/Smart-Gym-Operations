@@ -1,0 +1,48 @@
+.gym-hours-page .record-directory-heading h1,
+.gym-hours-page :is(h2, h3) { color: var(--directory-text); }
+
+.gym-hours-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+}
+
+.gym-hours-layout > section { overflow: hidden; }
+.gym-hours-panel-heading { padding: 1rem clamp(1rem, 2.5vw, 1.4rem); }
+
+.gym-hours-page .gym-hours-table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    background: transparent;
+}
+
+.gym-hours-page .gym-hours-table :is(th, td) {
+    padding: .72rem clamp(.75rem, 2.5vw, 1.4rem);
+    border: 0;
+    border-top: 1px solid var(--directory-border);
+    background: transparent;
+    color: var(--directory-text);
+    text-align: left;
+}
+
+.gym-hours-page .gym-hours-table thead th {
+    background: var(--directory-control);
+    color: var(--directory-muted);
+    font-size: .8rem;
+    font-weight: 650;
+}
+
+.gym-hours-page .gym-hours-table tbody th { width: 44%; font-weight: 650; }
+.gym-hours-page .gym-hours-table .gym-hours-current-day { background: var(--directory-control); }
+.gym-hours-day, .gym-hours-intervals { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .7rem; }
+.gym-hours-intervals { font-variant-numeric: tabular-nums; }
+.gym-hours-intervals > span { white-space: nowrap; }
+.gym-hours-page .gym-hours-closure { gap: .4rem; }
+.gym-hours-closure .record-directory-status-attention { color: #ffd087; }
+.gym-hours-closure-details { overflow-wrap: anywhere; white-space: pre-line; }
+
+@media (max-width: 1080px) {
+    .gym-hours-layout { grid-template-columns: minmax(0, 1fr); }
+}

@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\RefundService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase as BaseTestCase;
 
@@ -178,6 +179,68 @@ class PaymentManagementTest extends BaseTestCase
             ->assertSessionHasErrors(['amount', 'payment_method', 'payment_date']);
 
         $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_payments_can_be_filtered_by_an_inclusive_date_range_and_existing_filters(): void
+    {
+        $membership = $this->makeMembership($this->makeMember());
+        foreach ([
+            ['DATE-BEFORE', '2026-11-30 23:59:59', 'Cash'],
+            ['DATE-START', '2026-12-01 00:00:00', 'Cash'],
+            ['DATE-END', '2026-12-01 23:59:59', 'Cash'],
+            ['DATE-AFTER', '2026-12-02 00:00:00', 'Cash'],
+            ['DATE-GCASH', '2026-12-01 12:00:00', 'GCash'],
+            ['UNRELATED', '2026-12-01 12:00:00', 'Cash'],
+        ] as [$reference, $date, $method]) {
+            $this->makePayment($membership, $reference)->update(['payment_date' => $date, 'payment_method' => $method]);
+        }
+
+        $staff = $this->makeUser('Staff', 'date-filter-staff@example.test');
+        $this->actingAs($staff)->get(route('staff.payments.index', [
+            'search' => 'DATE-', 'method' => 'Cash', 'date_from' => '2026-12-01', 'date_to' => '2026-12-01',
+        ]))->assertOk()->assertSee('2 payments found')
+            ->assertSee('DATE-START')->assertSee('DATE-END')
+            ->assertDontSee('DATE-BEFORE')->assertDontSee('DATE-AFTER')
+            ->assertDontSee('DATE-GCASH')->assertDontSee('UNRELATED');
+
+        $admin = $this->makeUser('Admin', 'date-filter-admin@example.test');
+        $this->actingAs($admin)->get(route('admin.payments.index', ['date_from' => '2026-12-02']))
+            ->assertOk()->assertSee('<details class="payment-date-range">', false)
+            ->assertSee('From Dec 2, 2026')->assertSee('DATE-AFTER')->assertDontSee('DATE-END');
+        $this->get(route('admin.payments.index', ['date_to' => '2026-11-30']))
+            ->assertOk()->assertSee('DATE-BEFORE')->assertDontSee('DATE-START');
+        $this->from(route('admin.payments.index'))->get(route('admin.payments.index', [
+            'date_from' => '2026-12-02', 'date_to' => '2026-12-01',
+        ]))->assertRedirect(route('admin.payments.index'))->assertSessionHasErrors('date_to');
+    }
+
+    public function test_payment_pdf_download_uses_applied_filters_and_requires_an_operations_role(): void
+    {
+        $membership = $this->makeMembership($this->makeMember());
+        $this->makePayment($membership, 'PDF-INCLUDED')->update(['payment_date' => '2026-12-01 23:59:59']);
+        $this->makePayment($membership, 'PDF-OUTSIDE')->update(['payment_date' => '2026-12-02 00:00:00']);
+        $this->makePayment($membership, 'PDF-OTHER-METHOD')->update(['payment_date' => '2026-12-01 12:00:00', 'payment_method' => 'GCash']);
+        $filters = ['search' => 'PDF-', 'method' => 'Cash', 'date_from' => '2026-12-01', 'date_to' => '2026-12-01'];
+        $downloadUrl = route('staff.payments.download-pdf', $filters);
+        $pdf = "%PDF-1.4 example\n";
+        Process::fake(['*' => Process::result(output: $pdf)]);
+
+        $this->actingAs($this->makeUser('Staff', 'pdf-staff@example.test'));
+        $this->get(route('staff.payments.index', $filters + ['page' => 2]))
+            ->assertOk()->assertSee('href="'.e($downloadUrl).'"', false);
+        $this->get($downloadUrl)->assertOk()->assertDownload('payments-'.today()->toDateString().'.pdf')
+            ->assertHeader('Content-Type', 'application/pdf')->assertContent($pdf);
+        Process::assertRan(function ($process) use ($filters): bool {
+            $payload = json_decode($process->input, true, flags: JSON_THROW_ON_ERROR);
+
+            return $process->environment['PYTHONPATH'] === config('payment_reports.packages')
+                && $payload['filters'] === $filters
+                && array_column($payload['rows'], 'reference') === ['PDF-INCLUDED'];
+        });
+
+        $this->actingAs($this->makeUser('Admin', 'pdf-admin@example.test'))
+            ->get(route('admin.payments.download-pdf', $filters))->assertOk();
+        $this->actingAs($membership->member->user)->get($downloadUrl)->assertForbidden();
     }
 
     public function test_members_can_only_view_their_own_payment_history_and_receipts(): void

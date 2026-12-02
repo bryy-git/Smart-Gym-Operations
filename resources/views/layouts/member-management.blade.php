@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="en" class="operations-document">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#121212">
     <title>@yield('title', 'Operations') | SmartGym {{ $audience }}</title>
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @include('layouts.partials.app-assets')
 </head>
 <body class="operations-area{{ request()->routeIs(strtolower($audience).'.dashboard') ? ' operations-dashboard' : '' }}{{ request()->routeIs('profile.*') ? ' profile-page' : '' }}">
 @include('layouts.partials.portal-header', ['audience' => $audience, 'mobileNavigationId' => 'mobile-navigation'])

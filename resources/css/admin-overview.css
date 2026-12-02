@@ -220,12 +220,68 @@
 
 .admin-overview .admin-overview-activity .admin-empty-state { margin: .7rem 0 0; }
 
+.staff-activity > h2 { margin-bottom: .75rem; }
+.staff-activity-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: .75rem;
+}
+.staff-activity-panel { padding: .55rem .9rem .7rem; }
+.staff-activity-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    column-gap: .75rem;
+    margin-bottom: .2rem;
+}
+.staff-activity-heading h3 { font-size: .95rem; }
+.staff-activity-heading a {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    min-height: 1.75rem;
+    color: var(--overview-accent);
+    font-size: .8rem;
+    font-weight: 650;
+    text-decoration: none;
+}
+.staff-activity-heading a:hover { text-decoration: underline; }
+.staff-activity-list { margin: 0; padding: 0; list-style: none; }
+.staff-activity-list .staff-activity-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem .75rem;
+    margin: 0;
+    padding: .4rem 0;
+    border-top: 1px solid var(--overview-border);
+    font-size: .85rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+.staff-activity-row:last-child { padding-bottom: 0; }
+.staff-activity-row strong { font-weight: 600; }
+.staff-activity-detail,
+.staff-activity-meta { color: var(--overview-muted); font-size: .8rem; }
+.staff-activity-row .staff-activity-detail { display: block; }
+.staff-activity-meta { flex-shrink: 0; text-align: end; font-variant-numeric: tabular-nums; }
+.staff-activity-status {
+    padding: .12rem .45rem;
+    border: 1px solid var(--overview-border);
+    border-radius: 1rem;
+    background: var(--overview-raised);
+    color: var(--overview-text);
+    font-size: .75rem;
+}
+
 @media (max-width: 1100px) {
     .admin-overview-chart-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 850px) {
-    .admin-overview-summary { grid-template-columns: minmax(0, 1fr); }
+    .admin-overview-summary, .staff-activity-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 600px) {

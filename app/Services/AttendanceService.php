@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\ExpiredMembershipException;
 use App\Models\Attendance;
 use App\Models\AttendanceCorrection;
 use App\Models\Member;
@@ -138,6 +139,11 @@ class AttendanceService
         });
     }
 
+    public function currentOccupancy(): int
+    {
+        return Attendance::query()->where('check_in_at', '<=', now())->whereNull('check_out_at')->count();
+    }
+
     public function occupancy(): array
     {
         $settingValue = SystemSetting::query()
@@ -147,7 +153,7 @@ class AttendanceService
         $maximumCapacity = $maximumCapacity !== false && $maximumCapacity > 0
             ? $maximumCapacity
             : null;
-        $occupancy = Attendance::query()->whereNull('check_out_at')->count();
+        $occupancy = $this->currentOccupancy();
 
         return [
             'occupancy' => $occupancy,
@@ -181,13 +187,21 @@ class AttendanceService
             ]);
         }
 
+        $today = today(Attendance::DISPLAY_TIMEZONE)->toDateString();
         $hasValidMembership = $member->memberships()
             ->where('membership_status', 'Active')
-            ->whereDate('start_date', '<=', today()->toDateString())
-            ->whereDate('end_date', '>=', today()->toDateString())
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today)
             ->exists();
 
         if (! $hasValidMembership) {
+            if ($member->memberships()->whereIn('membership_status', ['Active', 'Expired'])
+                ->whereDate('end_date', '<', $today)->exists()) {
+                throw ExpiredMembershipException::withMessages([
+                    'member_id' => 'The membership has expired.',
+                ]);
+            }
+
             throw ValidationException::withMessages([
                 'member_id' => 'The member needs an active membership valid today to check in.',
             ]);

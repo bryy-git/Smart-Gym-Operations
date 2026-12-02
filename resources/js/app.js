@@ -1,5 +1,10 @@
 import './bootstrap';
+import './rfid-enrollment';
+import { initializeRfidWifiSetup } from './rfid-wifi-setup';
+import { visit } from '@hotwired/turbo';
 import { initializeAttendanceDatePicker } from './attendance-date-picker';
+import { initializeOccupancy } from './occupancy';
+import { initializeAttendanceRecords } from './attendance-records';
 
 const initializePasswordToggles = () => {
     document.querySelectorAll('input[type="password"]').forEach((input) => {
@@ -127,7 +132,7 @@ const initializeSidebarAccordions = () => {
     });
 };
 
-const initializeMobileSidebar = () => {
+const initializeMobileSidebar = (signal) => {
     document.querySelectorAll('.mobile-sidebar-toggle').forEach((toggle) => {
         const menu = document.getElementById(toggle.getAttribute('aria-controls') || '');
         const mobileViewport = window.matchMedia('(max-width: 850px)');
@@ -154,7 +159,7 @@ const initializeMobileSidebar = () => {
             if (!matches) {
                 setExpanded(false);
             }
-        });
+        }, { signal });
     });
 };
 
@@ -174,7 +179,7 @@ const initializeSidebarCollapse = () => {
     });
 };
 
-const initializeMotion = () => {
+const initializeMotion = (signal) => {
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     if (prefersReducedMotion || !('IntersectionObserver' in window)) {
@@ -199,58 +204,106 @@ const initializeMotion = () => {
         rootMargin: '0px 0px -36px 0px',
     });
 
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true });
+
     revealElements.forEach((element) => {
         element.classList.add('reveal-on-scroll');
         observer.observe(element);
     });
 };
 
-const initializeFormFeedback = () => {
-    document.querySelectorAll('.js-loading-form').forEach((form) => {
-        form.addEventListener('submit', (event) => {
-            if (form.getAttribute('aria-busy') === 'true') {
-                event.preventDefault();
-                return;
-            }
+const initializePaymentFilters = () => {
+    const form = document.querySelector('[data-payment-filters]');
+    if (!form) return;
 
-            const submitButton = event.submitter || form.querySelector('button[type="submit"]');
+    const search = form.elements.search;
+    const method = form.elements.method;
+    const dates = [form.elements.date_from, form.elements.date_to];
+    const button = form.querySelector('button[type="submit"]');
+    const appliedSearch = search.defaultValue;
+    const appliedMethod = Array.from(method.options).find(option => option.defaultSelected).value;
+    const hasAppliedFilters = [appliedSearch, appliedMethod, ...dates.map(date => date.defaultValue)].some(Boolean);
+    const canClear = () => hasAppliedFilters
+        && search.value.trim() === appliedSearch
+        && method.value === appliedMethod
+        && dates.every(date => date.value === date.defaultValue);
 
-            if (!submitButton) {
-                return;
-            }
+    const updateButton = () => {
+        button.textContent = canClear() ? 'Clear filters' : 'Apply filters';
+    };
 
-            submitButton.dataset.originalLabel = submitButton.textContent.trim();
-            submitButton.textContent = submitButton.dataset.loadingLabel || 'Please wait...';
-            submitButton.disabled = true;
-            submitButton.setAttribute('aria-live', 'polite');
-            form.setAttribute('aria-busy', 'true');
-        });
+    form.addEventListener('input', updateButton);
+    form.addEventListener('change', updateButton);
+    form.addEventListener('submit', (event) => {
+        if (canClear()) {
+            event.preventDefault();
+            visit(form.action);
+        }
     });
-
-    document.querySelectorAll('#validation-summary').forEach((summary) => {
-        summary.focus();
-    });
-
-    window.addEventListener('pageshow', () => {
-        document.querySelectorAll('.js-loading-form[aria-busy="true"]').forEach((form) => {
-            const submitButton = form.querySelector('button[type="submit"]');
-
-            if (submitButton) {
-                submitButton.disabled = false;
-                submitButton.textContent = submitButton.dataset.originalLabel || submitButton.textContent;
-                submitButton.removeAttribute('aria-live');
-                delete submitButton.dataset.originalLabel;
-            }
-
-            form.removeAttribute('aria-busy');
-        });
-    });
+    updateButton();
 };
 
+const initializeFormFeedback = () => {
+    document.querySelectorAll('.js-loading-form button[type="submit"]').forEach((button) => {
+        button.dataset.turboSubmitsWith = button.dataset.loadingLabel || 'Please wait...';
+    });
+    document.getElementById('validation-summary')?.focus();
+};
+
+const initializeThemeToggle = () => {
+    const toggle = document.querySelector('[data-theme-toggle]');
+    if (!toggle) return;
+
+    const root = document.documentElement;
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    let switching = false;
+    const updateToggle = () => {
+        const light = root.dataset.theme === 'light';
+        toggle.setAttribute('aria-pressed', String(light));
+        toggle.title = light ? 'Switch to dark mode' : 'Switch to light mode';
+    };
+
+    const switchTheme = () => {
+        const theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+        root.dataset.theme = theme;
+        try {
+            localStorage.setItem('smartgym-theme', theme);
+        } catch {
+            // The preference still applies to this page when storage is unavailable.
+        }
+        updateToggle();
+    };
+
+    toggle.addEventListener('click', () => {
+        if (switching) return;
+
+        if (reducedMotion.matches) {
+            switchTheme();
+            return;
+        }
+
+        if (typeof document.startViewTransition !== 'function') {
+            switchTheme();
+            document.body.animate?.([{ opacity: .85 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+            return;
+        }
+
+        switching = true;
+        root.classList.add('theme-transition');
+        const transition = document.startViewTransition(switchTheme);
+        const finish = () => {
+            root.classList.remove('theme-transition');
+            switching = false;
+        };
+        transition.ready.catch(() => {});
+        transition.finished.then(finish, finish);
+    });
+    updateToggle();
+    toggle.hidden = false;
+};
 
 const initializeConfirmationDialogs = () => {
-    if (document.documentElement.dataset.confirmationsReady === 'true') return;
-    document.documentElement.dataset.confirmationsReady = 'true';
+    let confirmedForm;
 
     const closeModal = (modal) => {
         modal.remove();
@@ -259,9 +312,12 @@ const initializeConfirmationDialogs = () => {
 
     document.addEventListener('submit', (event) => {
         const form = event.target.closest('form[data-confirm="true"]');
-        if (!form || form.dataset.confirmed === 'true') return;
+        if (!form || form === confirmedForm || event.defaultPrevented) return;
 
         event.preventDefault();
+        if (document.querySelector('.confirmation-modal')) return;
+
+        const submitter = event.submitter;
         const modal = document.createElement('div');
         modal.className = 'confirmation-modal';
         modal.setAttribute('role', 'dialog');
@@ -283,21 +339,37 @@ const initializeConfirmationDialogs = () => {
         const cancel = () => closeModal(modal);
         modal.querySelectorAll('[data-confirm-cancel]').forEach((button) => button.addEventListener('click', cancel));
         modal.querySelector('.confirmation-modal__confirm').addEventListener('click', () => {
-            form.dataset.confirmed = 'true';
             closeModal(modal);
-            form.submit();
+            confirmedForm = form;
+            try {
+                form.requestSubmit(submitter ?? undefined);
+            } finally {
+                confirmedForm = undefined;
+            }
         });
         modal.querySelector('.confirmation-modal__confirm').focus();
-    });
+    }, { capture: true });
 };
 
+let initializedBody;
+let pageController;
+
 const initializeApplication = () => {
-    initializeConfirmationDialogs();
+    if (initializedBody === document.body) return;
+
+    const initialLoad = !initializedBody;
+    initializedBody = document.body;
+    pageController?.abort();
+    pageController = new AbortController();
+
     initializeAttendanceDatePicker();
+    initializeRfidWifiSetup();
+    initializeOccupancy(pageController.signal);
+    initializeAttendanceRecords(pageController.signal);
     initializePasswordToggles();
     initializeSiteNavigation();
     initializeSidebarAccordions();
-    initializeMobileSidebar();
+    initializeMobileSidebar(pageController.signal);
     initializeSidebarCollapse();
     const membershipAssignment = document.querySelector('[data-membership-assignment]');
     const memberSelect = membershipAssignment?.querySelector('[data-assignment-member]');
@@ -306,9 +378,21 @@ const initializeApplication = () => {
             membershipAssignment.elements.expected_membership_id.value = memberSelect.selectedOptions[0]?.dataset.latestMembership ?? '';
         });
     }
+    const calendarYear = document.querySelector('[data-member-calendar-year]');
+    if (calendarYear) {
+        calendarYear.form.querySelector('button').hidden = true;
+        calendarYear.addEventListener('change', () => calendarYear.form.requestSubmit());
+    }
+    initializePaymentFilters();
     initializeFormFeedback();
-    initializeMotion();
+    initializeThemeToggle();
+    if (initialLoad || document.body.classList.contains('landing')) {
+        initializeMotion(pageController.signal);
+    }
 };
+
+initializeConfirmationDialogs();
+document.addEventListener('turbo:load', initializeApplication);
 
 if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', initializeApplication, { once: true });

@@ -73,21 +73,6 @@ class User extends Authenticatable
         return $this->hasMany(AttendanceCorrection::class, 'corrected_by', 'user_id');
     }
 
-    public function reportedMaintenanceRecords(): HasMany
-    {
-        return $this->hasMany(MaintenanceRecord::class, 'reported_by', 'user_id');
-    }
-
-    public function updatedMaintenanceRecords(): HasMany
-    {
-        return $this->hasMany(MaintenanceRecord::class, 'updated_by', 'user_id');
-    }
-
-    public function recordedEquipmentUsages(): HasMany
-    {
-        return $this->hasMany(EquipmentUsage::class, 'recorded_by', 'user_id');
-    }
-
     public function notifications(): HasMany
     {
         return $this->hasMany(Notification::class, 'user_id', 'user_id');

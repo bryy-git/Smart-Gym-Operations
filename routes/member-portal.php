@@ -16,6 +16,7 @@ Route::middleware(['auth', 'active.account', 'role:Member'])
         Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->whereNumber('notification')->name('notifications.read');
         Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->whereNumber('notification')->name('notifications.destroy');
         Route::get('/attendance', [AttendanceController::class, 'memberIndex'])->name('attendance.index');
+        Route::get('/attendance/occupancy', [AttendanceController::class, 'memberOccupancy'])->name('attendance.occupancy');
         Route::post('/attendance/check-in', [AttendanceController::class, 'memberCheckIn'])->name('attendance.check-in');
         Route::post('/attendance/{attendance}/check-out', [AttendanceController::class, 'memberCheckOut'])->whereNumber('attendance')->name('attendance.check-out');
         Route::get('/plans', [MembershipPlanController::class, 'catalog'])->name('plans.index');

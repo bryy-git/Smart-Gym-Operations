@@ -1,33 +1,31 @@
-﻿@extends('layouts.account')
+@extends('layouts.account')
 
 @section('title', 'Payment History')
 
 @section('content')
-<h1>Payment History</h1>
-<section class="card">
-    @if ($payments->isEmpty())
-        <p>No payment records are available.</p>
-    @else
-        <div class="table-scroll">
-            <table>
-                <thead><tr><th>Date</th><th>Membership</th><th>Amount</th><th>Method</th><th>Reference</th><th>Action</th></tr></thead>
-                <tbody>
-                @foreach ($payments as $payment)
-                    <tr>
-                        <td>{{ $payment->payment_date->format('M j, Y g:i A') }}</td>
-                        <td>{{ $payment->membership->plan_name_snapshot }}</td>
-                        <td>{{ number_format((float) $payment->amount, 2) }}</td>
-                        <td>{{ $payment->payment_method }}</td>
-                        <td>{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</td>
-                        <td><a href="{{ route('member.payments.show', $payment) }}">Details</a> &middot; <a href="{{ route('member.payments.receipt', $payment) }}">Receipt</a></td>
-                    </tr>
-                @endforeach
-                </tbody>
-            </table>
-        </div>
-        <div class="pagination">{{ $payments->links() }}</div>
-    @endif
-</section>
+<x-record-page class="member-record-directory member-payments-directory" data-bs-theme="dark" title="Payment History" description="Review your membership payments and find your receipts.">
+    <x-record-table id="member-payment-records" heading="Payments" noun="payment" :records="$payments" pagination-view="pagination::bootstrap-5"
+        :columns="['Membership', 'Date', 'Amount', 'Method', 'Reference', 'Actions']" empty="No payment records are available.">
+        @foreach ($payments as $payment)
+            <tr role="row">
+                <th scope="row" role="rowheader" class="record-directory-identity">{{ $payment->membership->plan_name_snapshot }}</th>
+                <x-record-cell label="Date">
+                    <time datetime="{{ $payment->payment_date->toIso8601String() }}">
+                        {{ $payment->payment_date->format('M j, Y') }}
+                        <span class="record-directory-meta">{{ $payment->payment_date->format('g:i A') }}</span>
+                    </time>
+                </x-record-cell>
+                <x-record-cell label="Amount"><strong class="record-money">&#8369;{{ number_format((float) $payment->amount, 2) }}</strong></x-record-cell>
+                <x-record-cell label="Method">{{ $payment->payment_method }}</x-record-cell>
+                <x-record-cell label="Reference">{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</x-record-cell>
+                <x-record-cell class="record-directory-row-actions">
+                    <div>
+                        <a href="{{ route('member.payments.show', $payment) }}">Details</a>
+                        <a href="{{ route('member.payments.receipt', $payment) }}">Receipt</a>
+                    </div>
+                </x-record-cell>
+            </tr>
+        @endforeach
+    </x-record-table>
+</x-record-page>
 @endsection
-
-

@@ -53,6 +53,21 @@
             <label for="date_of_birth">Date of Birth (optional)</label>
             <input id="date_of_birth" name="date_of_birth" type="date" value="{{ old('date_of_birth', $member?->date_of_birth?->format('Y-m-d') ?? '') }}" max="{{ now()->toDateString() }}">
         </div>
+            <div class="field" data-rfid-enrollment>
+                <label for="rfid_uid">Card UID</label>
+                <input id="rfid_uid" name="rfid_uid" type="text" maxlength="29" autocomplete="off"
+                    value="{{ is_string(old('rfid_uid', $member?->rfid_uid)) ? old('rfid_uid', $member?->rfid_uid) : '' }}"
+                    @readonly($creating)
+                    aria-describedby="rfid-feedback{{ $errors->has('rfid_uid') ? ' rfid-uid-error' : '' }}"
+                    @error('rfid_uid') aria-invalid="true" @enderror>
+                <div class="button-row">
+                    <button type="button" class="button secondary" data-scan-rfid>{{ $creating ? 'Add card' : 'Scan card' }}</button>
+                </div>
+                <p id="rfid-feedback" role="status">{{ $creating ? 'An RFID card is required. Connect the ESP32 by USB, click Add card, then tap the card.' : 'Connect the ESP32 by USB, then scan a card or paste its UID.' }}</p>
+                @error('rfid_uid')
+                    <p id="rfid-uid-error" class="error" role="alert">{{ $message }}</p>
+                @enderror
+            </div>
         <div class="button-row">
             <button type="submit">{{ $creating ? 'Create Member' : 'Save Changes' }}</button>
             <a class="button secondary" href="{{ $creating ? route($routePrefix.'members.index') : route($routePrefix.'members.show', $member) }}">Cancel</a>

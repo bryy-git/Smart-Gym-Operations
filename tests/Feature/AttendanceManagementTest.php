@@ -48,6 +48,7 @@ class AttendanceManagementTest extends BaseTestCase
             $table->string('phone', 30);
             $table->date('date_of_birth')->nullable();
             $table->string('member_status', 20);
+            $table->string('rfid_uid', 20)->nullable()->unique();
             $table->timestamps();
             $table->foreign('user_id')->references('user_id')->on('users');
         });
@@ -130,6 +131,90 @@ class AttendanceManagementTest extends BaseTestCase
         parent::tearDown();
     }
 
+    public function test_rfid_entry_and_exit_record_one_visit_for_a_registered_card(): void
+    {
+        Carbon::setTestNow('2026-11-27 16:10:00');
+        config(['rfid.device_token' => 'test-device-token']);
+        $member = $this->makeMember($this->makeUser('Member', 'rfid@example.test'));
+        $member->first_name = 'John Bryan';
+        $member->rfid_uid = 'AA467283';
+        $member->save();
+
+        $entry = ['reader' => 'ENTRY', 'uid' => 'AA467283'];
+        $exit = ['reader' => 'EXIT', 'uid' => 'AA467283'];
+        $this->getJson('/api/rfid/health')->assertUnauthorized();
+        $this->getJson('/api/rfid/health', ['Authorization' => 'Bearer test-device-token'])
+            ->assertOk()->assertJsonPath('ready', true);
+        $this->postJson('/api/rfid/scans', $entry)->assertUnauthorized();
+        $this->withToken('test-device-token')->postJson('/api/rfid/scans', [
+            'reader' => 'ENTRY', 'uid' => '99913F14',
+        ])->assertNotFound()->assertHeader('X-RFID-Result', 'card_not_registered');
+
+        $expired = $this->makeMember(
+            $this->makeUser('Member', 'expired-rfid@example.test'),
+            startDate: '2026-11-01',
+            endDate: '2026-11-27',
+        );
+        $expired->rfid_uid = '99913F14';
+        $expired->save();
+        $this->postJson('/api/rfid/scans', ['reader' => 'ENTRY', 'uid' => $expired->rfid_uid])
+            ->assertUnprocessable()
+            ->assertHeader('X-RFID-Result', 'membership_expired');
+        $this->assertDatabaseCount('attendance', 0);
+
+        $this->postJson('/api/rfid/scans', $exit)->assertUnprocessable();
+        $id = $this->postJson('/api/rfid/scans', $entry)->assertOk()
+            ->assertHeader('X-RFID-Welcome-Name', 'JOHN')->json('attendance_id');
+        $this->postJson('/api/rfid/scans', $entry)->assertUnprocessable();
+        $this->actingAs($this->makeUser('Admin', 'attendance-admin@example.test'));
+        $this->get('/admin/attendance?source=RFID&date_from=2026-11-28&date_to=2026-11-28', ['X-Attendance-Records' => '1'])
+            ->assertOk()
+            ->assertSee('Nov 28, 2026 12:10 AM')
+            ->assertSee('data-session-count="1 session found"', false)
+            ->assertSee('>Open</span>', false)
+            ->assertDontSee('Current occupancy');
+
+        $this->postJson('/api/rfid/scans', $exit)->assertOk()->assertJsonPath('attendance_id', $id);
+        $this->postJson('/api/rfid/scans', $exit)->assertUnprocessable();
+        $this->get('/admin/attendance?source=RFID', ['X-Attendance-Records' => '1'])
+            ->assertOk()
+            ->assertSee('>Closed</span>', false)
+            ->assertDontSee('>Open</span>', false);
+
+        $this->assertDatabaseCount('attendance', 1);
+        $attendance = Attendance::findOrFail($id);
+        $this->assertSame('RFID', $attendance->attendance_source);
+        $this->assertNotNull($attendance->check_out_at);
+    }
+
+    public function test_attendance_pagination_uses_bootstrap_controls_and_keeps_active_filters(): void
+    {
+        $member = $this->makeMember($this->makeUser('Member', 'pagination-member@example.test'));
+        $checkIn = now()->subDays(20);
+
+        for ($day = 0; $day < 16; $day++) {
+            $date = $checkIn->copy()->addDays($day);
+            $this->makeAttendance($member, $date, $date->copy()->addHour());
+        }
+        $this->makeAttendance($member);
+
+        $this->actingAs($this->makeUser('Admin', 'pagination-admin@example.test'));
+        $firstPage = route('admin.attendance.index', ['status' => 'closed']);
+        $secondPage = route('admin.attendance.index', ['status' => 'closed', 'page' => 2]);
+
+        $this->get($firstPage)
+            ->assertOk()
+            ->assertSee('class="page-link" href="'.e($secondPage).'" rel="next"', false)
+            ->assertSee('aria-current="page"><span class="page-link">1</span>', false);
+
+        $this->get($secondPage, ['X-Attendance-Records' => '1'])
+            ->assertOk()
+            ->assertSee('data-session-count="16 sessions found"', false)
+            ->assertSee('class="page-link" href="'.e($firstPage.'&page=1').'" rel="prev"', false)
+            ->assertSee('aria-current="page"><span class="page-link">2</span>', false)
+            ->assertDontSee('<svg', false);
+    }
+
     public function test_member_can_check_in_and_out_and_only_sees_own_history(): void
     {
         Carbon::setTestNow('2026-04-15 09:00:00');
@@ -151,6 +236,10 @@ class AttendanceManagementTest extends BaseTestCase
         $this->assertSame('Member self-service', $attendance->attendance_source);
         $this->assertNull($attendance->check_out_at);
 
+        $this->getJson(route('member.attendance.occupancy'))
+            ->assertOk()
+            ->assertExactJson(['occupancy' => 2]);
+
         $this->from(route('member.attendance.index'))
             ->post(route('member.attendance.check-in'))
             ->assertRedirect(route('member.attendance.index'))
@@ -163,6 +252,7 @@ class AttendanceManagementTest extends BaseTestCase
             ->assertRedirect(route('member.attendance.index'));
 
         $this->assertNotNull($attendance->fresh()->check_out_at);
+        $this->getJson(route('member.attendance.occupancy'))->assertOk()->assertExactJson(['occupancy' => 1]);
         $this->get(route('member.attendance.index'))
             ->assertOk()
             ->assertSee('Member self-service');
@@ -281,8 +371,8 @@ class AttendanceManagementTest extends BaseTestCase
             ->assertSee('Correction history');
 
         $this->put(route('staff.attendance.update', $attendance), [
-            'check_in_at' => '2026-04-15T08:10',
-            'check_out_at' => '2026-04-15T11:05',
+            'check_in_at' => '2026-04-15T16:10',
+            'check_out_at' => '2026-04-15T19:05',
             'correction_reason' => 'Corrected from the sign-in log',
         ])->assertRedirect(route('staff.attendance.index'));
 
@@ -302,7 +392,7 @@ class AttendanceManagementTest extends BaseTestCase
             ->get(route('admin.attendance.index', ['search' => 'member@example.test', 'status' => 'closed']))
             ->assertOk()
             ->assertSee('member@example.test')
-            ->assertSee('setInterval(refreshOccupancy, 5000)');
+            ->assertSee('data-occupancy-endpoint="'.route('admin.attendance.occupancy').'"', false);
 
         $this->put(route('admin.attendance.update', $attendance), [
             'check_in_at' => '2026-04-15T10:00',

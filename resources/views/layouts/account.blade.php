@@ -6,7 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="{{ request()->routeIs('login') ? '#121212' : '#EEEEEE' }}">
     <title>@yield('title', 'Account') | SmartGym Operations</title>
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @include('layouts.partials.app-assets')
 </head>
 <body @class(['auth-page' => request()->routeIs('login'), 'member-area' => $showMemberNavigation, 'profile-page' => request()->routeIs('profile.*')])>
 @if ($showMemberNavigation)

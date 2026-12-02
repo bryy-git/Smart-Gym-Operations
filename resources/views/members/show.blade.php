@@ -35,6 +35,27 @@
     </dl>
 </section>
 
+<section class="card" aria-labelledby="member-rfid-title">
+    <h2 id="member-rfid-title">RFID card</h2>
+    @if (session('rfid_card_status'))
+        <p class="success-message" role="status">{{ session('rfid_card_status') }}</p>
+    @endif
+    <form method="POST" action="{{ route($routePrefix.'members.rfid-card.update', $member) }}">
+        @csrf
+        @method('PATCH')
+        <label for="rfid_uid">Card UID</label>
+        <input id="rfid_uid" name="rfid_uid" type="text" maxlength="29" autocomplete="off"
+            value="{{ is_string(old('rfid_uid', $member->rfid_uid)) ? old('rfid_uid', $member->rfid_uid) : '' }}"
+            aria-describedby="rfid-uid-help{{ $errors->has('rfid_uid') ? ' rfid-uid-error' : '' }}"
+            @error('rfid_uid') aria-invalid="true" @enderror>
+        <p id="rfid-uid-help">Paste the UID from the ESP32 Serial Monitor. Clear the field and save to remove the card.</p>
+        @error('rfid_uid')
+            <p id="rfid-uid-error" class="error" role="alert">{{ $message }}</p>
+        @enderror
+        <button type="submit" class="button">Save RFID card</button>
+    </form>
+</section>
+
 <section class="card member-memberships-card" aria-labelledby="member-memberships-title">
     <div class="admin-record-table-heading">
         <div>

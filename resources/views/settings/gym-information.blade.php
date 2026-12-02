@@ -5,7 +5,10 @@
 @section('content')
 <x-record-page title="Gym information" description="Update the contact details displayed on the public site.">
     <x-slot:actions>
-        <a class="record-directory-button" href="{{ route('admin.settings.team-access.index') }}">Team access</a>
+        <div class="record-directory-actions">
+            <a class="record-directory-button" href="{{ route('admin.settings.rfid-device') }}">RFID device setup</a>
+            <a class="record-directory-button" href="{{ route('admin.settings.team-access.index') }}">Team access</a>
+        </div>
     </x-slot:actions>
     <section class="record-directory-panel" aria-labelledby="gym-contact">
         <div class="record-directory-toolbar">

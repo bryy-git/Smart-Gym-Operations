@@ -163,7 +163,7 @@ class OperatingScheduleTest extends TestCase
         $this->actingAs($staff)
             ->get(route('staff.operating-schedules.index'))
             ->assertOk()
-            ->assertSee('09:00')
+            ->assertSeeText('9:00 AM–5:00 PM')
             ->assertSee('Planned maintenance')
             ->assertSee('Current closure')
             ->assertDontSee('Past closure');
@@ -171,8 +171,14 @@ class OperatingScheduleTest extends TestCase
         $this->actingAs($member)
             ->get(route('member.operating-schedules.index'))
             ->assertOk()
+            ->assertSee('aria-current="page">Gym Hours</span>', false)
+            ->assertSee('href="'.route('member.operating-schedules.index').'"  aria-current="page"', false)
+            ->assertSeeInOrder(['Weekly schedule', 'Monday', '9:00 AM', '5:00 PM', 'gym-hours-current-day', 'Wednesday', 'Today', 'Closure notices'])
             ->assertSee('Planned maintenance')
             ->assertSee('Current closure')
+            ->assertSee('In effect')
+            ->assertSeeText('Wed, Apr 15 · 4:00 PM')
+            ->assertSeeText('6:00 PM')
             ->assertDontSee('Past closure');
 
         $this->actingAs($member)

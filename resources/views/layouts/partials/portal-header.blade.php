@@ -36,6 +36,10 @@
         <span aria-current="page">{{ $portalBreadcrumb['current'] ?? trim($__env->yieldContent('title', 'Operations')) }}</span>
     </nav>
     <div class="header-actions">
+        <button class="topbar-icon-button theme-toggle" type="button" data-theme-toggle aria-pressed="false" aria-label="Light mode" title="Switch to light mode" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 14.2A9.2 9.2 0 0 1 9.8 3a9.2 9.2 0 1 0 11.2 11.2Z"/></svg>
+        </button>
         <a class="topbar-icon-button" href="{{ route(strtolower($audience).'.notifications.index') }}" aria-label="Notifications" title="Notifications">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path></svg>
         </a>

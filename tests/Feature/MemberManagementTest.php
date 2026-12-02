@@ -40,6 +40,7 @@ class MemberManagementTest extends BaseTestCase
             $table->string('phone', 30);
             $table->date('date_of_birth')->nullable();
             $table->string('member_status', 20);
+            $table->string('rfid_uid', 20)->nullable()->unique();
             $table->unsignedBigInteger('created_by')->nullable();
             $table->timestamps();
             $table->foreign('user_id')->references('user_id')->on('users');
@@ -80,6 +81,28 @@ class MemberManagementTest extends BaseTestCase
 
         $disabledAdmin = $this->makeUser('Admin', 'disabled-admin@example.test', 'Disabled');
         $this->actingAs($disabledAdmin)->get('/admin/members')->assertForbidden();
+    }
+
+    public function test_staff_can_assign_and_remove_an_rfid_card_and_cannot_assign_it_twice(): void
+    {
+        $staff = $this->makeUser('Staff', 'staff@example.test');
+        $first = $this->makeMember($staff, 'First', 'Member', 'first@example.test');
+        $second = $this->makeMember($staff, 'Second', 'Member', 'second@example.test');
+
+        $this->actingAs($staff)->patch(route('staff.members.rfid-card.update', $first), [
+            'rfid_uid' => 'aa:46:72:83',
+        ])->assertRedirect(route('staff.members.show', $first));
+        $this->assertSame('AA467283', $first->fresh()->rfid_uid);
+
+        $this->patch(route('staff.members.rfid-card.update', $second), [
+            'rfid_uid' => 'AA467283',
+        ])->assertSessionHasErrors('rfid_uid');
+        $this->assertNull($second->fresh()->rfid_uid);
+
+        $this->patch(route('staff.members.rfid-card.update', $first), [
+            'rfid_uid' => '',
+        ])->assertRedirect(route('staff.members.show', $first));
+        $this->assertNull($first->fresh()->rfid_uid);
     }
 
     public function test_guests_are_redirected_and_member_routes_have_no_delete_endpoint(): void
@@ -163,6 +186,7 @@ class MemberManagementTest extends BaseTestCase
         $this->get('/admin/members/create')
             ->assertOk()
             ->assertSee('Initial Password')
+            ->assertSee('Add card')
             ->assertDontSee('name="role"');
 
         $payload = [
@@ -175,6 +199,10 @@ class MemberManagementTest extends BaseTestCase
             'date_of_birth' => '2000-02-29',
         ];
 
+        $this->post('/admin/members', $payload)->assertSessionHasErrors('rfid_uid');
+        $this->assertDatabaseCount('members', 0);
+
+        $payload['rfid_uid'] = 'aa:46:72:83';
         $response = $this->post('/admin/members', $payload);
         $user = User::where('email', 'taylor@example.test')->firstOrFail();
         $member = Member::where('user_id', $user->user_id)->firstOrFail();
@@ -183,6 +211,7 @@ class MemberManagementTest extends BaseTestCase
         $this->assertSame('Member', $user->role);
         $this->assertSame('Active', $user->account_status);
         $this->assertSame('Active', $member->member_status);
+        $this->assertSame('AA467283', $member->rfid_uid);
         $this->assertSame('+1 555 0100', $member->phone);
         $this->assertSame('2000-02-29', $member->date_of_birth->toDateString());
         $this->assertTrue(Hash::check($payload['password'], $user->password));
@@ -258,6 +287,7 @@ class MemberManagementTest extends BaseTestCase
                 'password' => 'a-very-long-password',
                 'password_confirmation' => 'a-very-long-password',
                 'phone' => '555-0101',
+                'rfid_uid' => 'AA467283',
                 'date_of_birth' => null,
             ]);
             $this->fail('The simulated member creation failure should have been thrown.');
@@ -348,6 +378,7 @@ class MemberManagementTest extends BaseTestCase
             'password' => 'a-very-long-password',
             'password_confirmation' => 'a-very-long-password',
             'phone' => '555-0101',
+            'rfid_uid' => 'AA467283',
             'date_of_birth' => null,
         ]);
 

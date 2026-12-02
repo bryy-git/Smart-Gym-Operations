@@ -1,0 +1,359 @@
+#include <Arduino.h>
+#include <MFRC522.h>
+#include <SPI.h>
+#include <Ticker.h>
+#include <HTTPClient.h>
+#include <WiFi.h>
+#include <Wire.h>
+#include <U8x8lib.h>
+#include "network_config.h"
+#include "wifi_setup.h"
+
+namespace {
+constexpr uint8_t sckPin = 18;
+constexpr uint8_t misoPin = 19;
+constexpr uint8_t mosiPin = 23;
+constexpr uint8_t resetPin = 27;
+constexpr uint8_t doorServoPin = 25;
+constexpr uint8_t redLedPin = 26;
+constexpr uint8_t greenLedPin = 14;
+constexpr uint8_t doorServoChannel = 0;
+constexpr uint8_t doorServoResolution = 16;
+constexpr uint32_t doorServoFrequency = 50;
+constexpr uint32_t doorClosedPulseUs = 1100;
+constexpr uint32_t doorOpenPulseUs = 1800;
+constexpr uint32_t doorOpenDurationMs = 3000;
+constexpr uint8_t displaySdaPin = 32;
+constexpr uint8_t displaySclPin = 33;
+constexpr uint8_t displayAddress = 0x3C;
+constexpr unsigned long messageDuration = 3000;
+
+U8X8_SSD1306_128X64_NONAME_HW_I2C display(U8X8_PIN_NONE, displaySclPin, displaySdaPin);
+bool displayReady = false;
+bool showingMessage = false;
+unsigned long messageStartedAt = 0;
+Ticker doorCloseTimer;
+bool doorServoReady = false;
+
+void setDoorPosition(uint32_t pulseUs)
+{
+    const uint32_t duty = pulseUs * doorServoFrequency * (1UL << doorServoResolution) / 1000000ULL;
+    ledcWrite(doorServoChannel, duty);
+}
+
+void closeDoor()
+{
+    setDoorPosition(doorClosedPulseUs);
+}
+
+void openDoor()
+{
+    if (!doorServoReady) {
+        return;
+    }
+
+    doorCloseTimer.once_ms(doorOpenDurationMs, closeDoor);
+    setDoorPosition(doorOpenPulseUs);
+}
+
+void showTapPrompt()
+{
+    digitalWrite(redLedPin, LOW);
+    digitalWrite(greenLedPin, LOW);
+    if (displayReady) {
+        display.clearDisplay();
+        display.drawString(1, 3, "TAP YOUR CARD");
+    }
+    showingMessage = false;
+}
+
+void showEntryLed(bool approved)
+{
+    digitalWrite(approved ? redLedPin : greenLedPin, LOW);
+    digitalWrite(approved ? greenLedPin : redLedPin, HIGH);
+    messageStartedAt = millis();
+    showingMessage = true;
+}
+
+void testEntryLeds()
+{
+    Serial.println("LED test: RED on D26.");
+    showEntryLed(false);
+    delay(750);
+    Serial.println("LED test: GREEN on D14.");
+    showEntryLed(true);
+    delay(750);
+    showTapPrompt();
+    Serial.println("LED test complete.");
+}
+
+void showEntryDenial(const String &result)
+{
+    if (result != "card_not_registered" && result != "membership_expired") {
+        return;
+    }
+
+    const bool unknownCard = result == "card_not_registered";
+    showEntryLed(false);
+    if (!displayReady) {
+        return;
+    }
+
+    display.clearDisplay();
+    if (unknownCard) {
+        display.drawString(4, 2, "CARD NOT");
+        display.drawString(3, 4, "REGISTERED");
+    } else {
+        display.drawString(3, 2, "MEMBERSHIP");
+        display.drawString(4, 4, "EXPIRED");
+    }
+}
+
+void initializeDisplay()
+{
+    if (!Wire.begin(displaySdaPin, displaySclPin, 100000)) {
+        Serial.println("Display I2C initialization failed.");
+        return;
+    }
+
+    Wire.beginTransmission(displayAddress);
+    if (Wire.endTransmission() != 0) {
+        Serial.println("No display I2C device found at 0x3C.");
+        return;
+    }
+
+    display.setI2CAddress(displayAddress << 1);
+    display.setBusClock(100000);
+    display.begin();
+    display.setFont(u8x8_font_chroma48medium8_r);
+    displayReady = true;
+    showTapPrompt();
+    Serial.println("OLED initialized at 0x3C. Showing TAP YOUR CARD.");
+}
+
+void showWelcome(const String &name)
+{
+    showEntryLed(true);
+    if (!displayReady) {
+        return;
+    }
+
+    display.clearDisplay();
+    if (name.isEmpty()) {
+        display.draw2x2String(0, 3, "WELCOME!");
+    } else {
+        const String greeting = "WELCOME " + name + "!";
+        if (greeting.length() <= 16) {
+            display.drawString((16 - greeting.length()) / 2, 3, greeting.c_str());
+        } else {
+            const String nameLine = name.substring(0, 15) + "!";
+            display.drawString(4, 2, "WELCOME");
+            display.drawString((16 - nameLine.length()) / 2, 4, nameLine.c_str());
+        }
+    }
+}
+
+struct Reader {
+    const char *label;
+    uint8_t selectPin;
+    MFRC522 device;
+    bool connected = false;
+    char lastUid[21] = {};
+    unsigned long lastScanAt = 0;
+
+    Reader(const char *readerLabel, uint8_t pin) : label(readerLabel), selectPin(pin) {}
+};
+
+Reader readers[] = {
+    {"ENTRY", 21},
+    {"EXIT", 22},
+};
+
+bool wifiWasConnected = false;
+bool attendanceApiReady = false;
+unsigned long lastApiCheckAt = 0;
+unsigned long enrollmentStartedAt = 0;
+bool enrollingCard = false;
+
+void sendAttendance(const char *reader, const char *uid)
+{
+    if (WiFi.status() != WL_CONNECTED) {
+        Serial.println("Attendance unavailable. Reconnect Wi-Fi and tap again.");
+        return;
+    }
+
+    HTTPClient request;
+    request.setConnectTimeout(3000);
+    request.setTimeout(3000);
+    if (!request.begin(attendanceEndpoint())) {
+        Serial.println("Unable to open the Laravel attendance URL.");
+        return;
+    }
+
+    request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
+    request.addHeader("Content-Type", "application/json");
+    request.addHeader("Accept", "application/json");
+    const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result"};
+    request.collectHeaders(responseHeaders, 2);
+    const String payload = String("{\"reader\":\"") + reader + "\",\"uid\":\"" + uid + "\"}";
+    const int status = request.POST(payload);
+    if (status <= 0 || status == HTTP_CODE_UNAUTHORIZED || status >= 500) {
+        attendanceApiReady = false;
+        lastApiCheckAt = millis();
+    }
+    if (status > 0) {
+        Serial.printf("Attendance HTTP %d: ", status);
+        Serial.println(request.getString());
+        if (strcmp(reader, "ENTRY") == 0) {
+            if (status == HTTP_CODE_OK) {
+                openDoor();
+                showWelcome(request.header(responseHeaders[0]));
+            } else {
+                showEntryDenial(request.header(responseHeaders[1]));
+            }
+        }
+    } else {
+        Serial.println("No attendance confirmation. Check the Laravel server before tapping again.");
+    }
+    request.end();
+}
+
+void checkNetwork()
+{
+    const bool connected = WiFi.status() == WL_CONNECTED;
+    const bool justConnected = connected && !wifiWasConnected;
+    if (connected != wifiWasConnected) {
+        wifiWasConnected = connected;
+        attendanceApiReady = false;
+        if (connected) {
+            Serial.print("Wi-Fi connected. ESP32 IP: ");
+            Serial.println(WiFi.localIP());
+        } else {
+            Serial.println("Wi-Fi disconnected. Waiting for reconnection.");
+        }
+    }
+
+    if (!connected || attendanceApiReady || (!justConnected && millis() - lastApiCheckAt < 15000)) {
+        return;
+    }
+
+    const int status = checkAttendanceApi();
+    lastApiCheckAt = millis();
+    attendanceApiReady = status == HTTP_CODE_OK;
+    Serial.printf("Attendance API health HTTP: %d\n", status);
+    if (attendanceApiReady) {
+        Serial.println("Attendance API ready.");
+    } else {
+        Serial.println("Attendance API unavailable. Retrying automatically.");
+    }
+}
+
+void printCard(Reader &reader)
+{
+    auto &device = reader.device;
+    if (!reader.connected) {
+        return;
+    }
+
+    // Energize one reader at a time so their RF fields do not overlap.
+    device.PCD_AntennaOn();
+    delay(10);
+    if (!device.PICC_IsNewCardPresent() || !device.PICC_ReadCardSerial()) {
+        device.PCD_AntennaOff();
+        return;
+    }
+
+    char uid[21] = {};
+    for (uint8_t index = 0; index < device.uid.size; ++index) {
+        snprintf(uid + 2 * index, 3, "%02X", static_cast<unsigned int>(device.uid.uidByte[index]));
+    }
+    device.PICC_HaltA();
+    device.PCD_AntennaOff();
+
+    const unsigned long scannedAt = millis();
+    const bool repeated = strcmp(uid, reader.lastUid) == 0 && scannedAt - reader.lastScanAt < 2500;
+    strcpy(reader.lastUid, uid);
+    reader.lastScanAt = scannedAt;
+    if (repeated && !enrollingCard) {
+        return;
+    }
+    Serial.printf("%s UID: %s\n", reader.label, uid);
+    if (!enrollingCard) {
+        sendAttendance(reader.label, uid);
+    }
+}
+} // namespace
+
+void setup()
+{
+    Serial.setRxBufferSize(768);
+    Serial.begin(115200);
+    pinMode(redLedPin, OUTPUT);
+    pinMode(greenLedPin, OUTPUT);
+    testEntryLeds();
+    doorServoReady = ledcSetup(doorServoChannel, doorServoFrequency, doorServoResolution) != 0;
+    if (doorServoReady) {
+        closeDoor();
+        ledcAttachPin(doorServoPin, doorServoChannel);
+        Serial.println("Door servo ready on GPIO25.");
+    } else {
+        Serial.println("Door servo PWM initialization failed.");
+    }
+    initializeDisplay();
+    SPI.begin(sckPin, misoPin, mosiPin);
+
+    // Deselect both readers before sending commands over the shared SPI bus.
+    for (auto &reader : readers) {
+        pinMode(reader.selectPin, OUTPUT);
+        digitalWrite(reader.selectPin, HIGH);
+    }
+
+    for (auto &reader : readers) {
+        reader.device.PCD_Init(reader.selectPin, resetPin);
+        reader.device.PCD_AntennaOff();
+        const uint8_t version = reader.device.PCD_ReadRegister(MFRC522::VersionReg);
+        reader.connected = version != 0x00 && version != 0xFF;
+        Serial.printf("%s RC522 version: 0x%02X%s\n", reader.label,
+                      static_cast<unsigned int>(version),
+                      reader.connected ? "" : " (check power and wiring)");
+    }
+
+    Serial.println("Tap an RFID card or keyfob.");
+    connectSavedWifi();
+    Serial.println("Connecting to Wi-Fi. RFID scanning remains available.");
+}
+
+void loop()
+{
+    if (showingMessage && millis() - messageStartedAt >= messageDuration) {
+        showTapPrompt();
+    }
+
+    while (Serial.available()) {
+        const int command = Serial.read();
+        if (handleWifiSetupByte(command)) {
+            continue;
+        }
+        if (command == 'E') {
+            enrollingCard = true;
+            enrollmentStartedAt = millis();
+            Serial.println("RFID enrollment ready.");
+        } else if (command == 'A') {
+            enrollingCard = false;
+        }
+    }
+    if (enrollingCard && millis() - enrollmentStartedAt >= 25000) {
+        enrollingCard = false;
+    }
+    if (wifiSetupInProgress()) {
+        wifiWasConnected = false;
+        delay(20);
+        return;
+    }
+    checkNetwork();
+    for (auto &reader : readers) {
+        printCard(reader);
+    }
+
+    delay(20);
+}

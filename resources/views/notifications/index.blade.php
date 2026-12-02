@@ -3,7 +3,9 @@
 @section('title', 'Notification History')
 
 @section('content')
-<x-record-page title="Notification History" description="Review recent messages and check their delivery status.">
+@php($memberView = $routePrefix === 'member.')
+<x-record-page :class="$memberView ? 'member-record-directory' : null" :data-bs-theme="$memberView ? 'dark' : null" title="Notification History"
+    :description="$memberView ? 'Review updates about your membership and the gym.' : 'Review recent messages and check their delivery status.'">
     <section class="record-directory-panel" aria-labelledby="notification-records">
         <div class="record-directory-toolbar">
             <div class="record-directory-list-heading">
@@ -12,7 +14,7 @@
             </div>
         </div>
         @forelse ($notifications as $notification)
-            <article class="record-directory-entry notification-entry" aria-labelledby="notification-{{ $notification->notification_id }}">
+            <article @class(['record-directory-entry', 'notification-entry', 'member-notification-unread' => $memberView && ! $notification->is_read]) aria-labelledby="notification-{{ $notification->notification_id }}">
                 <div class="record-directory-list-heading">
                     <h3 id="notification-{{ $notification->notification_id }}">{{ $notification->title }}</h3>
                     <span @class(['record-directory-status', 'record-directory-status-active' => ! $notification->is_read])>{{ $notification->is_read ? 'Read' : 'Unread' }}</span>
@@ -52,10 +54,17 @@
                 </div>
             </article>
         @empty
-            <div class="record-directory-empty"><p><strong>No notifications are available.</strong></p></div>
+            <div class="record-directory-empty">
+                @if ($notifications->total() > 0 && $memberView)
+                    <p><strong>No notifications on this page.</strong></p>
+                    <a href="{{ $notifications->url(1) }}">Go to the first page</a>
+                @else
+                    <p><strong>No notifications are available.</strong></p>
+                @endif
+            </div>
         @endforelse
         @if ($notifications->hasPages())
-            <div class="record-directory-pagination">{{ $notifications->links() }}</div>
+            <div class="record-directory-pagination">{{ $notifications->links($memberView ? 'pagination::bootstrap-5' : null) }}</div>
         @endif
     </section>
 </x-record-page>

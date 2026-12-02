@@ -1,12 +1,12 @@
 ﻿<!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="landing-document">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#121212">
     <meta name="description" content="SmartGym helps members stay connected to their membership and helps gym teams manage daily operations.">
     <title>SmartGym Operations | Your Fitness Journey Starts Here</title>
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @include('layouts.partials.app-assets')
 </head>
 <body class="landing">
 <header class="site-header">
@@ -38,7 +38,7 @@
         <div class="landing-container hero-copy">
             <span class="eyebrow">Your fitness journey, better organized</span>
             <h1 id="hero-title">Everything Your Gym Needs.<span>All in One Place.</span></h1>
-            <p>One calm place for memberships, check-ins, payments, and equipment &#8212; built for members, staff, and owners.</p>
+            <p>One calm place for memberships, check-ins, and payments &#8212; built for members, staff, and owners.</p>
             <div class="hero-actions">
                 <a class="button" href="#plans">View memberships</a>
                 <a class="button secondary" href="#features">Learn more</a>
@@ -46,7 +46,7 @@
             <div class="hero-stats" aria-label="SmartGym at a glance">
                 <div><strong>3</strong><span>Role-based portals</span></div>
                 <div><strong>Member</strong><span>Plans and account details</span></div>
-                <div><strong>Operations</strong><span>Attendance and equipment</span></div>
+                <div><strong>Operations</strong><span>Attendance and gym schedules</span></div>
             </div>
         </div>
     </section>
@@ -93,11 +93,6 @@
                 </article>
                 <article class="feature-card">
                     <span class="feature-icon" aria-hidden="true">05</span>
-                    <h3>Equipment care</h3>
-                    <p>Track equipment condition, usage, and maintenance history.</p>
-                </article>
-                <article class="feature-card">
-                    <span class="feature-icon" aria-hidden="true">06</span>
                     <h3>Tools for gym teams</h3>
                     <p>Role-based dashboards help members, staff, and admins find relevant tools.</p>
                 </article>

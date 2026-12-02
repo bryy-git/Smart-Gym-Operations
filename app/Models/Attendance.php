@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Attendance extends Model
 {
+    public const DISPLAY_TIMEZONE = 'Asia/Manila';
+
     protected $table = 'attendance';
 
     protected $primaryKey = 'attendance_id';

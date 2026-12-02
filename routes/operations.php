@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AttendanceController;
-use App\Http\Controllers\EquipmentController;
 use App\Http\Controllers\MembershipOperationsController;
 use App\Http\Controllers\MembershipRequestsController;
 use App\Http\Controllers\MembershipPlanController;
@@ -23,18 +22,6 @@ foreach (['admin', 'staff'] as $audience) {
             Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->whereNumber('notification')->name('notifications.read');
             Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->whereNumber('notification')->name('notifications.destroy');
 
-            Route::get('/equipment', [EquipmentController::class, 'index'])->name('equipment.index');
-            Route::get('/equipment/create', [EquipmentController::class, 'create'])->name('equipment.create');
-            Route::post('/equipment', [EquipmentController::class, 'store'])->name('equipment.store');
-            Route::get('/equipment/{equipment}/maintenance-history', [EquipmentController::class, 'maintenanceHistory'])->whereNumber('equipment')->name('equipment.maintenance-history');
-            Route::get('/equipment/{equipment}/usage-history', [EquipmentController::class, 'usageHistory'])->whereNumber('equipment')->name('equipment.usage-history');
-            Route::post('/equipment/{equipment}/maintenance', [EquipmentController::class, 'reportIssue'])->whereNumber('equipment')->name('equipment.maintenance.store');
-            Route::patch('/equipment/{equipment}/maintenance/{maintenanceRecord}', [EquipmentController::class, 'updateMaintenance'])->whereNumber('equipment')->whereNumber('maintenanceRecord')->name('equipment.maintenance.update');
-            Route::post('/equipment/{equipment}/usage', [EquipmentController::class, 'recordUsage'])->whereNumber('equipment')->name('equipment.usage.store');
-            Route::get('/equipment/{equipment}/edit', [EquipmentController::class, 'edit'])->whereNumber('equipment')->name('equipment.edit');
-            Route::put('/equipment/{equipment}', [EquipmentController::class, 'update'])->whereNumber('equipment')->name('equipment.update');
-            Route::get('/equipment/{equipment}', [EquipmentController::class, 'show'])->whereNumber('equipment')->name('equipment.show');
-
             Route::get('/attendance', [AttendanceController::class, 'index'])->name('attendance.index');
             Route::get('/attendance/check-in', [AttendanceController::class, 'create'])->name('attendance.check-in.create');
             Route::post('/attendance/check-in', [AttendanceController::class, 'staffCheckIn'])->name('attendance.check-in');
@@ -44,6 +31,7 @@ foreach (['admin', 'staff'] as $audience) {
             Route::put('/attendance/{attendance}', [AttendanceController::class, 'update'])->whereNumber('attendance')->name('attendance.update');
 
             Route::get('/payments', [PaymentController::class, 'index'])->name('payments.index');
+            Route::get('/payments/download.pdf', [PaymentController::class, 'downloadPdf'])->name('payments.download-pdf');
             Route::get('/payments/create', [PaymentController::class, 'create'])->name('payments.create');
             Route::post('/payments', [PaymentController::class, 'store'])->name('payments.store');
             Route::get('/payments/{payment}/receipt', [PaymentController::class, 'receipt'])->whereNumber('payment')->name('payments.receipt');
@@ -69,6 +57,8 @@ foreach (['admin', 'staff'] as $audience) {
             if ($audience === 'admin') {
                 Route::get('/activity-logs', [ActivityLogController::class, 'index'])->name('activity-logs.index');
                 Route::get('/settings/gym-information', [GymInformationController::class, 'edit'])->name('settings.gym-information.edit');
+                Route::get('/settings/rfid-device', \App\Http\Controllers\RfidDeviceSetupController::class)
+                    ->name('settings.rfid-device');
                 Route::put('/settings/gym-information', [GymInformationController::class, 'update'])->name('settings.gym-information.update');
                 Route::get('/settings/team-access', [TeamAccessController::class, 'index'])->name('settings.team-access.index');
                 Route::post('/settings/team-access', [TeamAccessController::class, 'store'])->name('settings.team-access.store');

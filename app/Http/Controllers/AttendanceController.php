@@ -11,19 +11,21 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class AttendanceController extends Controller
 {
-    public function index(Request $request, AttendanceService $attendanceService): View
+    public function index(Request $request, AttendanceService $attendanceService): View|Response
     {
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:190'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'status' => ['nullable', Rule::in(['open', 'closed'])],
-            'source' => ['nullable', Rule::in(['Staff-assisted', 'Member self-service'])],
+            'source' => ['nullable', Rule::in(['Staff-assisted', 'Member self-service', 'RFID'])],
         ]);
         $routePrefix = $this->routePrefix($request);
 
@@ -43,11 +45,13 @@ class AttendanceController extends Controller
             )
             ->when(
                 ! empty($validated['date_from']),
-                fn (Builder $query): Builder => $query->whereDate('check_in_at', '>=', $validated['date_from']),
+                fn (Builder $query): Builder => $query->where('check_in_at', '>=',
+                    Carbon::parse($validated['date_from'], Attendance::DISPLAY_TIMEZONE)->startOfDay()->utc()),
             )
             ->when(
                 ! empty($validated['date_to']),
-                fn (Builder $query): Builder => $query->whereDate('check_in_at', '<=', $validated['date_to']),
+                fn (Builder $query): Builder => $query->where('check_in_at', '<',
+                    Carbon::parse($validated['date_to'], Attendance::DISPLAY_TIMEZONE)->addDay()->startOfDay()->utc()),
             )
             ->when(
                 ($validated['status'] ?? '') === 'open',
@@ -65,6 +69,15 @@ class AttendanceController extends Controller
             ->orderByDesc('attendance_id')
             ->paginate(15)
             ->appends($request->query());
+
+        if ($request->header('X-Attendance-Records') === '1') {
+            return response()->view('attendance.records', [
+                'routePrefix' => $routePrefix,
+                'attendances' => $attendances,
+                'hasFilters' => count(array_filter($validated)) > 0,
+            ])->header('Cache-Control', 'no-store');
+        }
+
         $maximumCapacity = SystemSetting::query()
             ->where('setting_key', AttendanceService::MAXIMUM_CAPACITY_SETTING)
             ->value('setting_value');
@@ -191,6 +204,12 @@ class AttendanceController extends Controller
         return response()->json($attendanceService->occupancy());
     }
 
+    public function memberOccupancy(AttendanceService $attendanceService): JsonResponse
+    {
+        return response()->json(['occupancy' => $attendanceService->currentOccupancy()])
+            ->header('Cache-Control', 'private, no-store');
+    }
+
     public function updateCapacity(
         Request $request,
         AttendanceService $attendanceService,
@@ -224,15 +243,25 @@ class AttendanceController extends Controller
         AttendanceService $attendanceService,
     ): RedirectResponse {
         $validated = $request->validate([
-            'check_in_at' => ['required', 'date', 'before_or_equal:now'],
-            'check_out_at' => ['nullable', 'date', 'after:check_in_at', 'before_or_equal:now'],
+            'check_in_at' => ['required', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s'],
+            'check_out_at' => ['nullable', 'date_format:Y-m-d\TH:i,Y-m-d\TH:i:s'],
             'correction_reason' => ['required', 'string', 'max:5000'],
         ]);
+        $checkIn = Carbon::parse($validated['check_in_at'], Attendance::DISPLAY_TIMEZONE)->utc();
+        $checkOut = isset($validated['check_out_at'])
+            ? Carbon::parse($validated['check_out_at'], Attendance::DISPLAY_TIMEZONE)->utc()
+            : null;
+        if ($checkIn->isFuture() || $checkOut?->isFuture()) {
+            throw ValidationException::withMessages([
+                $checkIn->isFuture() ? 'check_in_at' : 'check_out_at' => 'The attendance time cannot be in the future.',
+            ]);
+        }
+
         $attendanceService->correct(
             $attendance,
             $request->user(),
-            Carbon::parse($validated['check_in_at']),
-            isset($validated['check_out_at']) ? Carbon::parse($validated['check_out_at']) : null,
+            $checkIn,
+            $checkOut,
             $validated['correction_reason'],
         );
 

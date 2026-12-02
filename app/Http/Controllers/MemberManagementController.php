@@ -6,11 +6,13 @@ use App\Models\Member;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class MemberManagementController extends Controller
 {
@@ -82,7 +84,9 @@ class MemberManagementController extends Controller
             'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
         ]);
 
-        $member = DB::transaction(function () use ($validated, $request): Member {
+        $rfidUid = $this->validatedRfidUid($request);
+
+        $member = DB::transaction(function () use ($validated, $request, $rfidUid): Member {
             $user = User::create([
                 'first_name' => $validated['first_name'],
                 'last_name' => $validated['last_name'],
@@ -92,7 +96,7 @@ class MemberManagementController extends Controller
                 'account_status' => 'Active',
             ]);
 
-            return Member::create([
+            $member = new Member([
                 'user_id' => $user->user_id,
                 'first_name' => $validated['first_name'],
                 'last_name' => $validated['last_name'],
@@ -101,6 +105,10 @@ class MemberManagementController extends Controller
                 'member_status' => 'Active',
                 'created_by' => $request->user()->user_id,
             ]);
+            $member->rfid_uid = $rfidUid;
+            $this->saveMember($member);
+
+            return $member;
         });
 
         return redirect()
@@ -152,7 +160,10 @@ class MemberManagementController extends Controller
             'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
         ]);
 
-        DB::transaction(function () use ($member, $validated): void {
+        $updatesRfidCard = $request->has('rfid_uid');
+        $rfidUid = $updatesRfidCard ? $this->validatedRfidUid($request, $member) : null;
+
+        DB::transaction(function () use ($member, $validated, $updatesRfidCard, $rfidUid): void {
             $lockedMember = Member::query()
                 ->whereKey($member->getKey())
                 ->lockForUpdate()
@@ -171,7 +182,10 @@ class MemberManagementController extends Controller
             $lockedMember->last_name = $validated['last_name'];
             $lockedMember->phone = $validated['phone'];
             $lockedMember->date_of_birth = $validated['date_of_birth'] ?? null;
-            $lockedMember->save();
+            if ($updatesRfidCard) {
+                $lockedMember->rfid_uid = $rfidUid;
+            }
+            $this->saveMember($lockedMember);
         });
 
         return redirect()
@@ -193,6 +207,57 @@ class MemberManagementController extends Controller
             'targetAccountStatus' => $targetStatus === 'Inactive' ? 'Disabled' : 'Active',
             'statusesMismatch' => $this->statusesMismatch($member),
         ]);
+    }
+
+    public function updateRfidCard(Request $request, Member $member): RedirectResponse
+    {
+        $uid = $this->validatedRfidUid($request, $member);
+        $member->rfid_uid = $uid;
+        $this->saveMember($member);
+
+        return redirect()
+            ->route($this->routePrefix($request).'members.show', $member)
+            ->with('rfid_card_status', $uid === null ? 'RFID card removed.' : 'RFID card saved.');
+    }
+
+    private function validatedRfidUid(Request $request, ?Member $member = null): ?string
+    {
+        $validated = $request->validate([
+            'rfid_uid' => [$member ? 'present' : 'required', 'nullable', 'string', 'max:29'],
+        ], ['rfid_uid.required' => 'Click Add card and scan an RFID card.']);
+
+        $uid = $validated['rfid_uid'];
+        if ($uid !== null) {
+            $uid = strtoupper(str_replace(':', '', $uid));
+            $uniqueUid = Rule::unique('members', 'rfid_uid');
+            if ($member !== null) {
+                $uniqueUid->ignore($member);
+            }
+            $request->merge(['rfid_uid' => $uid]);
+            $request->validate([
+                'rfid_uid' => [
+                    'required',
+                    'regex:/\A(?:[A-F0-9]{8}|[A-F0-9]{14}|[A-F0-9]{20})\z/',
+                    $uniqueUid,
+                ],
+            ]);
+        }
+
+        return $uid;
+    }
+
+    private function saveMember(Member $member): void
+    {
+        try {
+            $member->save();
+        } catch (UniqueConstraintViolationException $exception) {
+            if (! $member->isDirty('rfid_uid')) {
+                throw $exception;
+            }
+            throw ValidationException::withMessages([
+                'rfid_uid' => 'This RFID card is already assigned to another member.',
+            ]);
+        }
     }
 
     public function updateStatus(Request $request, Member $member, string $targetStatus): RedirectResponse

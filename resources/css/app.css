@@ -2,6 +2,8 @@
 @import "./admin-overview.css";
 @import "./record-directory.css";
 @import "./member-dashboard.css";
+@import "./gym-hours.css";
+@import "./portal-light.css";
 
 /* SmartGym UI refresh — shared visual system */
 
@@ -303,8 +305,7 @@
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 6rem; }
-html.operations-document { color-scheme: dark; background-color: #121212; }
-html.landing-document { color-scheme: dark; background-color: #121212; }
+html:has(body:is(.operations-area, .landing)) { color-scheme: dark; background-color: #121212; }
 body { min-height: 100vh; margin: 0; background: radial-gradient(ellipse at 10% 0%, rgb(255 255 255 / 90%), transparent 42%), radial-gradient(ellipse at 92% 18%, rgb(184 243 74 / 11%), transparent 32%), var(--bg-primary); color: var(--text-primary); line-height: var(--line-height-base); }
 body, button, input, select, textarea { font-family: var(--font-family-base); }
 a { color: var(--color-blue-hover); text-underline-offset: .18em; }
@@ -498,6 +499,7 @@ td form { display: inline-flex; margin: 0 .25rem .25rem 0; }
 .alert-warning { --bs-alert-color: var(--warning); --bs-alert-bg: var(--warning-bg); --bs-alert-border-color: var(--warning-border); }
 .alert-danger { --bs-alert-color: var(--danger); --bs-alert-bg: var(--danger-bg); --bs-alert-border-color: var(--danger-border); }
 .pagination { display: flex; justify-content: center; gap: .45rem; flex-wrap: wrap; margin-top: 1rem; }
+.pagination > .page-item + .page-item { margin-top: 0; }
 .pagination nav { width: 100%; }
 .pagination svg { width: 1rem; height: 1rem; }
 .page-link { color: var(--color-blue-hover); border-color: var(--color-border-subtle); }
@@ -2049,9 +2051,6 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
     gap: .9rem;
 }
 .operations-dashboard .admin-operations-grid .admin-section-heading { margin-bottom: .6rem; }
-.operations-dashboard .staff-dashboard-panel { min-width: 0; }
-.operations-dashboard .staff-dashboard-panel h2 { margin: 0 0 .7rem; font-size: 1rem; }
-.operations-dashboard .staff-dashboard-panel > :last-child { margin-bottom: 0; }
 .operations-dashboard .admin-attention-panel .admin-section-heading { align-items: flex-start; }
 .operations-dashboard .admin-attention-summary {
     display: inline-flex; align-items: center; border: 1px solid rgb(116 169 255 / 28%);
@@ -2248,7 +2247,8 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
 .operations-area p, .operations-area .muted, .operations-area small { color: #b6b7bc; }
 .operations-area a { color: #e4e4e7; }
 .operations-area a:hover { color: #fff; }
-.operations-area :focus-visible { outline-color: #f5f5f7; }
+.operations-area :focus-visible,
+.member-area .confirmation-modal__actions :focus-visible { outline-color: #f5f5f7; }
 .operations-area .app-header {
     top: 0;
     margin-top: 0;
@@ -2320,26 +2320,30 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
     background: rgb(245 245 247 / 8%);
     color: #e4e4e7;
 }
-.operations-area .button:not(.secondary), .operations-area button:not(.btn) {
+.operations-area .button:not(.secondary), .operations-area button:not(.btn),
+.member-area .confirmation-modal__actions .confirmation-modal__confirm {
     border-color: #f5f5f7;
     background: #f5f5f7;
     color: #121212;
     transition: transform .2s cubic-bezier(.2, .7, .2, 1), box-shadow .2s ease, background-color .2s ease, border-color .2s ease;
 }
-.operations-area .button:not(.secondary):hover, .operations-area button:not(.btn):hover {
+.operations-area .button:not(.secondary):hover, .operations-area button:not(.btn):hover,
+.member-area .confirmation-modal__actions .confirmation-modal__confirm:hover {
     transform: translateY(-2px);
     border-color: #d7d7da;
     background: #d7d7da;
     color: #121212;
     box-shadow: 0 8px 22px rgb(0 0 0 / 28%);
 }
-.operations-area .button.secondary {
+.operations-area .button.secondary,
+.member-area .confirmation-modal__actions .button.secondary {
     border-color: rgb(245 245 247 / 18%);
     background: rgb(245 245 247 / 7%);
     color: #f5f5f7;
     box-shadow: none;
 }
-.operations-area .button.secondary:hover { border-color: rgb(245 245 247 / 32%); background: rgb(245 245 247 / 12%); color: #fff; }
+.operations-area .button.secondary:hover,
+.member-area .confirmation-modal__actions .button.secondary:hover { border-color: rgb(245 245 247 / 32%); background: rgb(245 245 247 / 12%); color: #fff; }
 .operations-area .button.danger, .operations-area button.danger:not(.btn) {
     border-color: #dc646b;
     background: #a52c35;
@@ -2489,9 +2493,10 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
     .sidebar-group > summary::after,
     .sidebar-group > .sidebar-group-links { animation: none; transition: none; }
     .operations-area .sidebar a, .operations-area .card, .operations-area .button, .operations-area button,
-    .operations-area .main-content > .card, .operations-area .modal, .operations-area .dropdown-item { transition: none; }
+    .operations-area .main-content > .card, .operations-area .modal, .operations-area .dropdown-item,
+    .member-area .confirmation-modal__actions .button { transition: none; }
     .operations-area .sidebar a:hover, .operations-area .button:hover, .operations-area button:hover,
-    .operations-area .dashboard-card:hover { transform: none; }
+    .operations-area .dashboard-card:hover, .member-area .confirmation-modal__actions .button:hover { transform: none; }
 }
 .operations-dashboard .admin-line-chart { margin-top:1.1rem; }
 .operations-dashboard .admin-line-chart svg { display:block; width:100%; height:clamp(11rem,24vw,15rem); overflow:visible; }
@@ -3765,7 +3770,7 @@ body.member-area { background:#121212; color:#f5f5f7; }
 }
 .member-area .member-app-shell { grid-template-columns:16.5rem minmax(0,1fr) !important; }
 .member-area .brand-sidebar { position:fixed !important; z-index:19 !important; top:.35rem !important; left:.35rem !important; width:16rem !important; height:calc(100vh - .7rem) !important; padding:1.25rem .9rem !important; border:1px solid rgb(245 245 247 / 18%) !important; border-radius:1rem !important; background:#1e1e24 !important; }
-.member-area .brand-sidebar { box-sizing:border-box !important; overflow:hidden !important; }
+.member-area .brand-sidebar { box-sizing:border-box !important; overflow: hidden auto !important; }
 .member-area .brand-sidebar .member-sidebar-nav {
     display: flex;
     min-height: 100%;
@@ -3842,15 +3847,15 @@ html, body { max-width:100%; overflow-x:hidden; }
 }
 .operations-area .sidebar { display:flex; flex-direction:column; }
 .operations-area .sidebar nav { display:flex; min-height:100%; flex-direction:column; }
-.operations-area .sidebar-bottom-actions {
+:is(.operations-area, .member-area) .sidebar-bottom-actions {
     display: grid;
     gap: .2rem;
     margin-top: auto;
     border-top: 1px solid rgb(245 245 247 / 12%);
     padding-top: .65rem;
 }
-.operations-area .sidebar-logout-form { margin: 0; }
-.operations-area .sidebar-bottom-actions :is(a, button[type="submit"]) {
+:is(.operations-area, .member-area) .sidebar-logout-form { margin: 0; }
+:is(.operations-area, .member-area) .sidebar-bottom-actions :is(a, button) {
     display: grid;
     width: 100%;
     min-height: 2.75rem;
@@ -3869,9 +3874,8 @@ html, body { max-width:100%; overflow-x:hidden; }
     text-decoration: none;
     cursor: pointer;
 }
-.operations-area .sidebar-bottom-actions :is(a, button):hover { transform: none; box-shadow: none; }
-.operations-area .sidebar-bottom-actions :is(a, button):focus-visible { outline: 2px solid #d7d7da; outline-offset: -2px; }
-.operations-area .sidebar-bottom-actions .nav-icon { width: 1.2rem; height: 1.2rem; margin: 0; }
+:is(.operations-area, .member-area) .sidebar-bottom-actions :is(a, button):hover { transform: none; box-shadow: none; }
+:is(.operations-area, .member-area) .sidebar-bottom-actions :is(a, button):focus-visible { outline: 2px solid #d7d7da; outline-offset: -2px; }
 .operations-area .sidebar-is-collapsed .sidebar-bottom-actions :is(a, button[type="submit"]) {
     grid-template-columns: 1.35rem;
     justify-content: center;
@@ -3898,42 +3902,20 @@ html, body { max-width:100%; overflow-x:hidden; }
         box-shadow: inset 3px 0 #f5f5f7;
     }
 
-    .operations-area .mobile-sidebar .sidebar-bottom-actions .nav-icon { width: 1.2rem; height: 1.2rem; }
     .operations-area .portal-header .mobile-sidebar-toggle { flex: 0 0 2.75rem; }
     .operations-area .portal-header .header-actions { flex-wrap: nowrap; }
 }
 
-.member-sidebar-nav .sidebar-bottom-actions {
-    display: grid;
-    margin-top: auto;
-    padding-top: .35rem;
-}
+:is(.operations-area, .member-area) .sidebar-bottom-actions .nav-icon { width: 1.2rem; height: 1.2rem; margin: 0; }
 
-.member-sidebar-nav .sidebar-bottom-actions form { margin: 0; }
-
-.member-sidebar-nav .sidebar-bottom-actions :is(a, button) {
-    display: grid;
-    grid-template-columns: 1.35rem auto;
-    justify-content: center;
-    align-items: center;
-    gap: .65rem;
-    width: 100%;
-    min-height: 2rem;
-    border: 0;
-    border-radius: .8rem;
-    background: transparent;
-    padding: .25rem .7rem;
-    color: #c4c4ca;
-    font: inherit;
-    font-size: .74rem;
-}
-
-.member-sidebar-nav .sidebar-bottom-actions :is(a, button:not(:disabled)):hover {
-    background: #303038;
+.member-area .sidebar-bottom-actions a[aria-current="page"] {
+    background: #3a3a42;
     color: #fff;
+    box-shadow: inset 3px 0 #f5f5f7;
 }
 
-.member-sidebar-nav .sidebar-bottom-actions .nav-icon { width: .95rem; height: .95rem; }
+.member-area .sidebar-bottom-actions button:disabled { cursor: default; }
+
 .settings-team-section { margin-top:1rem; }
 .settings-team-section > .page-heading { align-items:center; margin-bottom:1rem; }
 .settings-team-section > .page-heading h2 { margin-bottom:.2rem; }
@@ -3960,8 +3942,8 @@ html, body { max-width:100%; overflow-x:hidden; }
 .team-edit-modal__close { position:absolute; top:.65rem; right:.75rem; border:0; background:transparent; color:var(--admin-muted); font-size:1.4rem; cursor:pointer; }
 .settings-team-row details input, .settings-team-row details select { min-height:2.2rem; max-width:10rem; }
 @media (max-width:850px) { .settings-team-row { grid-template-columns:1fr auto; } .settings-team-role { grid-column:1; } .settings-team-row details, .settings-team-row details + form { grid-column:1 / -1; } }
-.operations-area .sidebar-bottom-actions a:hover,
-.operations-area .sidebar-logout-form button:hover { background:#303038 !important; color:#fff !important; }
+:is(.operations-area, .member-area) .sidebar-bottom-actions a:hover,
+:is(.operations-area, .member-area) .sidebar-logout-form button:hover { background:#303038 !important; color:#fff !important; }
 .operations-area .sidebar-gym-status { display:grid; gap:.3rem; margin-bottom:.65rem; border:1px solid rgb(245 245 247 / 14%); border-radius:.9rem; background:#292930; padding:.75rem .8rem; }
 .operations-area .sidebar-gym-status-label { color:#9fa0aa; font-size:.62rem; font-weight:750; letter-spacing:.08em; text-transform:uppercase; }
 .operations-area .sidebar-gym-status strong { display:flex; align-items:center; gap:.4rem; color:#f5f5f7; font-size:.76rem; }
