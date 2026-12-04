@@ -10,11 +10,13 @@ use Illuminate\Support\Collection;
 
 class DashboardMetricsService
 {
+    public function __construct(private readonly AttendanceService $attendanceService) {}
+
     public function attendanceSummary(Carbon $today, Carbon $now): array
     {
         return [
             'checkInsToday' => Attendance::query()->where('check_in_at', '>=', $today->copy()->startOfDay())->where('check_in_at', '<=', $now)->count(),
-            'currentlyInGym' => Attendance::query()->whereNotNull('check_in_at')->where('check_in_at', '<=', $now)->whereNull('check_out_at')->count(),
+            'currentlyInGym' => $this->attendanceService->currentOccupancy($now),
             'asOf' => $now,
         ];
     }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Member;
+use App\Models\ActivityLog;
 use App\Models\MembershipPlan;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -88,10 +89,10 @@ class MembershipPlanController extends Controller
             'price' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
         ]);
 
-        $plan = MembershipPlan::create([
-            ...$validated,
-            'plan_status' => 'Active',
-        ]);
+        DB::transaction(function () use ($request, $validated): void {
+            $plan = MembershipPlan::create([...$validated, 'plan_status' => 'Active']);
+            ActivityLog::record($request, 'Membership plan created', 'Membership plan', $plan);
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'membership-plans.index')
@@ -120,7 +121,7 @@ class MembershipPlanController extends Controller
             'price' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
         ]);
 
-        DB::transaction(function () use ($plan, $validated): void {
+        DB::transaction(function () use ($request, $plan, $validated): void {
             $lockedPlan = MembershipPlan::query()
                 ->whereKey($plan->plan_id)
                 ->lockForUpdate()
@@ -140,6 +141,9 @@ class MembershipPlanController extends Controller
             }
 
             $lockedPlan->update($validated);
+            if ($lockedPlan->wasChanged(['plan_name', 'duration_days', 'price', 'description'])) {
+                ActivityLog::record($request, 'Membership plan updated', 'Membership plan', $lockedPlan);
+            }
         });
 
         return redirect()
@@ -153,8 +157,13 @@ class MembershipPlanController extends Controller
             'plan_status' => ['required', Rule::in(['Active', 'Inactive'])],
         ]);
 
-        $plan->plan_status = $validated['plan_status'];
-        $plan->save();
+        DB::transaction(function () use ($request, $plan, $validated): void {
+            $plan->plan_status = $validated['plan_status'];
+            $plan->save();
+            if ($plan->wasChanged('plan_status')) {
+                ActivityLog::record($request, 'Membership plan marked '.$plan->plan_status, 'Membership plan', $plan);
+            }
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'membership-plans.index')

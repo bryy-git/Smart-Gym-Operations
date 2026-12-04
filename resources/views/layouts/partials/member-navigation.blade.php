@@ -4,8 +4,10 @@
         ['My Membership', 'member.memberships.index', 'member.memberships.*', 'M5 5h14v14H5zM8 9h8M8 13h6'],
         ['Requests', 'member.membership-requests.index', 'member.membership-requests.*', 'M6 3h9l3 3v15H6zM9 12h6M9 16h4'],
         ['Attendance', 'member.attendance.index', 'member.attendance.*', 'M5 4h14v17H5zM8 9h8M8 13l2 2 4-4'],
+        ['Gym Occupancy', 'member.gym-occupancy.index', 'member.gym-occupancy.*', 'M4 4v16h16M9 16v-4m5 4V7m5 9v-6'],
         ['Gym Hours', 'member.operating-schedules.index', 'member.operating-schedules.*', 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 7v5l3 2'],
         ['Payments', 'member.payments.index', 'member.payments.*', 'M3 5h18v14H3zM3 10h18M7 15h4'],
+        ['My Concerns', 'member.concerns.index', 'member.concerns.*', 'M4 5h16v11H9l-5 4V5zM8 9h8M8 12h5'],
         ['Notifications', 'member.notifications.index', 'member.notifications.*', 'M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4'],
     ];
 @endphp
@@ -20,10 +22,10 @@
     @endforeach
 
     <div class="sidebar-bottom-actions">
-        <button type="button" disabled>
+        <a href="{{ route('member.activity-logs.index') }}" @if (request()->routeIs('member.activity-logs.*')) aria-current="page" @endif>
             <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h5M8 16h8"/></svg>
             <span>Activity logs</span>
-        </button>
+        </a>
         <a href="{{ route('profile.edit') }}" @if (request()->routeIs('profile.edit')) aria-current="page" @endif>
             <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/></svg>
             <span>Settings</span>

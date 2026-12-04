@@ -2,13 +2,13 @@
 
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\ConcernController;
 use App\Http\Controllers\MembershipOperationsController;
 use App\Http\Controllers\MembershipRequestsController;
 use App\Http\Controllers\MembershipPlanController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OperatingScheduleController;
 use App\Http\Controllers\PaymentController;
-use App\Http\Controllers\RefundController;
 use App\Http\Controllers\GymInformationController;
 use App\Http\Controllers\TeamAccessController;
 use Illuminate\Support\Facades\Route;
@@ -17,6 +17,10 @@ foreach (['admin', 'staff'] as $audience) {
     Route::middleware(['auth', 'active.account', 'role:'.ucfirst($audience)])
         ->prefix($audience)->name($audience.'.')
         ->group(function () use ($audience): void {
+            Route::get('/concerns', [ConcernController::class, 'index'])->name('concerns.index');
+            Route::get('/concerns/{concern}', [ConcernController::class, 'show'])->whereNumber('concern')->name('concerns.show');
+            Route::patch('/concerns/{concern}', [ConcernController::class, 'update'])->whereNumber('concern')->name('concerns.update');
+
             Route::get('/operating-schedules', [OperatingScheduleController::class, $audience === 'admin' ? 'adminIndex' : 'publicIndex'])->name('operating-schedules.index');
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
             Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->whereNumber('notification')->name('notifications.read');
@@ -74,16 +78,6 @@ foreach (['admin', 'staff'] as $audience) {
                 Route::get('/gym-closures/{closure}/edit', [OperatingScheduleController::class, 'editClosure'])->whereNumber('closure')->name('gym-closures.edit');
                 Route::put('/gym-closures/{closure}', [OperatingScheduleController::class, 'updateClosure'])->whereNumber('closure')->name('gym-closures.update');
                 Route::put('/attendance/capacity', [AttendanceController::class, 'updateCapacity'])->name('attendance.capacity.update');
-                Route::get('/refunds', [RefundController::class, 'adminIndex'])->name('refunds.index');
-                Route::get('/refunds/{refund}/review', [RefundController::class, 'review'])->whereNumber('refund')->name('refunds.review');
-                Route::post('/refunds/{refund}/approve', [RefundController::class, 'approve'])->whereNumber('refund')->name('refunds.approve');
-                Route::post('/refunds/{refund}/reject', [RefundController::class, 'reject'])->whereNumber('refund')->name('refunds.reject');
-                Route::get('/refunds/{refund}', [RefundController::class, 'adminShow'])->whereNumber('refund')->name('refunds.show');
-            } else {
-                Route::get('/refunds', [RefundController::class, 'staffIndex'])->name('refunds.index');
-                Route::get('/payments/{payment}/refunds/create', [RefundController::class, 'create'])->whereNumber('payment')->name('payments.refunds.create');
-                Route::post('/payments/{payment}/refunds', [RefundController::class, 'store'])->whereNumber('payment')->name('payments.refunds.store');
-                Route::get('/refunds/{refund}', [RefundController::class, 'staffShow'])->whereNumber('refund')->name('refunds.show');
             }
         });
 }

@@ -39,6 +39,8 @@ class MembershipManagementTest extends BaseTestCase
             $table->timestamps();
         });
 
+        $this->createActivityLogsTable();
+
         Schema::create('members', function (Blueprint $table): void {
             $table->bigIncrements('member_id');
             $table->unsignedBigInteger('user_id')->unique();

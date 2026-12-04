@@ -1,0 +1,102 @@
+.gym-occupancy {
+    --gym-panel: var(--overview-surface, var(--directory-panel));
+    --gym-raised: var(--overview-raised, var(--directory-control));
+    --gym-border: var(--overview-border, var(--directory-border));
+    --gym-text: var(--overview-text, var(--directory-text));
+    --gym-muted: var(--overview-muted, var(--directory-muted));
+    --gym-line: var(--gym-text);
+    --gym-quiet: #82dca1;
+    --gym-moderate: #f3d35b;
+    --gym-busy: #ffae67;
+    --gym-full: #ff919a;
+    color: var(--gym-text);
+    min-width: 0;
+}
+
+[data-theme="light"] .gym-occupancy {
+    --gym-quiet: #14613b;
+    --gym-moderate: #775a00;
+    --gym-busy: #92420d;
+    --gym-full: #9d2c3b;
+}
+
+.gym-occupancy-page {
+    width: min(100%, 66rem);
+    margin-inline: auto;
+    display: grid;
+    gap: clamp(1rem, 2.4vw, 1.5rem);
+}
+.gym-occupancy :is(h1, h2, h3) { color: var(--gym-text); }
+.gym-occupancy :is(h1, h2, h3, p, dl, dd) { margin: 0; }
+.gym-occupancy h2 { font-size: 1rem; line-height: 1.35; }
+.gym-occupancy-page h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.15; font-weight: 750; letter-spacing: -.035em; }
+.gym-occupancy-page-heading p { margin-top: .45rem; color: var(--gym-muted); font-size: .95rem; }
+.gym-occupancy-page :is(h2, h3) { font-size: 1.15rem; line-height: 1.3; font-weight: 700; }
+.gym-occupancy-card {
+    min-width: 0;
+    border: 1px solid var(--gym-border);
+    border-radius: .9rem;
+    background: var(--gym-panel);
+    padding: clamp(.9rem, 2vw, 1.35rem);
+}
+.gym-occupancy-page .gym-occupancy-card { padding: clamp(1rem, 2.6vw, 1.5rem); }
+.gym-occupancy-heading, .gym-occupancy-reading, .gym-occupancy-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem 1rem;
+}
+.gym-occupancy-live { display: inline-flex; align-items: center; gap: .35rem; color: var(--gym-quiet); font-size: .82rem; font-weight: 700; }
+.gym-occupancy-live::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: currentColor; }
+.gym-occupancy [hidden] { display: none; }
+.gym-occupancy .gym-occupancy-numbers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .6rem;
+}
+.gym-occupancy .gym-occupancy-numbers { margin: .85rem 0 .7rem; }
+.gym-occupancy :is(dt, small, .gym-occupancy-footer) {
+    color: var(--gym-muted);
+    font-size: .82rem;
+    font-weight: 500;
+}
+.gym-occupancy .gym-occupancy-numbers dd {
+    overflow-wrap: anywhere;
+    color: var(--gym-text);
+    font-size: clamp(1.3rem, 3vw, 1.65rem);
+    font-weight: 720;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+}
+.gym-occupancy-page .gym-occupancy-numbers { margin-block: 1.1rem; }
+.gym-occupancy-page .gym-occupancy-numbers dd { font-size: clamp(1.2rem, 3.5vw, 1.8rem); }
+.gym-occupancy-page .gym-occupancy-numbers > div:first-child dd { font-size: clamp(1.6rem, 5vw, 2.35rem); line-height: 1.1; }
+.gym-occupancy-page .gym-occupancy-numbers > div + div { border-inline-start: 1px solid var(--gym-border); padding-inline-start: clamp(.55rem, 2vw, 1.25rem); }
+.gym-occupancy [data-crowd="quiet"] { --gym-crowd: var(--gym-quiet); }
+.gym-occupancy [data-crowd="moderate"] { --gym-crowd: var(--gym-moderate); }
+.gym-occupancy [data-crowd="busy"] { --gym-crowd: var(--gym-busy); }
+.gym-occupancy [data-crowd="full"], .gym-occupancy [data-crowd="over"] { --gym-crowd: var(--gym-full); }
+.gym-occupancy [data-crowd="unconfigured"] { --gym-crowd: var(--gym-muted); }
+.gym-occupancy-summary progress {
+    display: block;
+    width: 100%;
+    height: .55rem;
+    overflow: hidden;
+    appearance: none;
+    border: 0;
+    border-radius: 99px;
+    background: var(--gym-raised);
+    color: var(--gym-crowd);
+}
+.gym-occupancy-summary progress::-webkit-progress-bar { background: var(--gym-raised); }
+.gym-occupancy-summary progress::-webkit-progress-value { border-radius: 99px; background: var(--gym-crowd); }
+.gym-occupancy-summary progress::-moz-progress-bar { border-radius: 99px; background: var(--gym-crowd); }
+.gym-occupancy-reading { margin-top: .5rem; font-size: .88rem; }
+.gym-occupancy-reading [data-gym-crowd] { color: var(--gym-crowd); font-weight: 650; }
+.gym-occupancy-footer { justify-content: flex-start; margin-top: .9rem; padding-top: .75rem; border-top: 1px solid var(--gym-border); }
+.gym-occupancy-footer a { margin-inline-start: auto; color: var(--gym-text); }
+.gym-occupancy-page .gym-occupancy-footer a { text-underline-offset: .2em; }
+.gym-occupancy .gym-occupancy-error { margin-top: .55rem; color: var(--gym-full); font-size: .84rem; }
+.gym-occupancy :is(a, button, [tabindex]):focus-visible { outline: 2px solid var(--gym-line); outline-offset: 2px; }
+

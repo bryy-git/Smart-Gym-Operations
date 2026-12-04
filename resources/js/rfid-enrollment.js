@@ -8,8 +8,9 @@ document.addEventListener('click', async (event) => {
     }
 
     const enrollment = button.closest('[data-rfid-enrollment]');
-    const input = enrollment.querySelector('#rfid_uid');
-    const feedback = enrollment.querySelector('#rfid-feedback');
+    const input = enrollment.querySelector('[name=rfid_uid]');
+    const feedback = enrollment.querySelector('[data-rfid-feedback], #rfid-feedback');
+    const dialog = enrollment.closest('dialog');
     if (!navigator.serial) {
         feedback.textContent = 'Open this page in desktop Chrome on localhost or HTTPS to scan by USB.';
         return;
@@ -22,18 +23,25 @@ document.addEventListener('click', async (event) => {
     let probe;
     let opened = false;
     let timedOut = false;
+    let cancelled = false;
     const stopReading = () => {
         clearInterval(probe);
         return reader?.cancel().catch(() => {});
     };
+    const cancelScan = () => {
+        cancelled = true;
+        stopReading();
+    };
     button.disabled = true;
-    document.addEventListener('turbo:before-cache', stopReading);
+    dialog?.addEventListener('close', cancelScan);
+    document.addEventListener('turbo:before-cache', cancelScan);
 
     try {
         port = await navigator.serial.requestPort();
+        if (cancelled) return;
         await port.open({ baudRate: 115200 });
         opened = true;
-        if (!enrollment.isConnected) {
+        if (cancelled || !enrollment.isConnected) {
             return;
         }
 
@@ -53,6 +61,10 @@ document.addEventListener('click', async (event) => {
 
         while (true) {
             const { done, value } = await reader.read();
+            if (cancelled) {
+                feedback.textContent = 'Scan cancelled. Scan again or enter the card UID.';
+                break;
+            }
             if (done) {
                 if (!timedOut) {
                     feedback.textContent = 'Reader disconnected. Reconnect the ESP32 and try again.';
@@ -82,19 +94,20 @@ document.addEventListener('click', async (event) => {
                     input.value = uid;
                     feedback.textContent = input.readOnly
                         ? 'Card added. It will be registered when you create the member.'
-                        : 'Card scanned. Click Save Changes to assign it.';
+                        : 'Card scanned. Submit the form to assign it.';
                     return;
                 }
             }
         }
     } catch (error) {
-        feedback.textContent = error.name === 'NotFoundError'
+        if (!cancelled) feedback.textContent = error.name === 'NotFoundError'
             ? 'No serial port selected. Try scanning again.'
             : 'Could not read the ESP32. Close the PlatformIO Monitor and try again.';
     } finally {
         clearInterval(probe);
         clearTimeout(timeout);
-        document.removeEventListener('turbo:before-cache', stopReading);
+        dialog?.removeEventListener('close', cancelScan);
+        document.removeEventListener('turbo:before-cache', cancelScan);
         reader?.releaseLock();
         if (writer) {
             await writer.write(new Uint8Array([65])).catch(() => {}); // Resume attendance scans.

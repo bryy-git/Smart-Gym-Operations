@@ -27,9 +27,8 @@ and configuration may evolve as development continues.
   Role                                Main responsibilities
   ----------------------------------- -----------------------------------
   **Admin**                           Manage gym operations and records,
-                                      review refund requests, configure
-                                      operating schedules and capacity,
-                                      and access administrative
+                                      configure operating schedules and
+                                      capacity, and access administrative
                                       information.
 
   **Staff**                           Assist with member services,
@@ -72,7 +71,7 @@ Access to pages and actions is controlled by role-based authorization.
     operator-confirmed payment in a database transaction.
 -   Membership dates follow the system's payment and renewal rules.
 
-### Payments and Refunds
+### Payments
 
 -   Admin and Staff can record, search, and review payments associated
     with memberships.
@@ -86,14 +85,6 @@ Access to pages and actions is controlled by role-based authorization.
     in `.env` to the full path of that interpreter.
 -   Members can view their own payment history, payment details, and
     printable receipts.
--   Staff can submit refund requests.
--   Admin can approve or reject refund requests.
--   Approved refunds cannot exceed the requested amount or the remaining
-    payment balance.
-
-> Payment and refund records are operational records. The application
-> does not currently connect to a payment gateway or automatically
-> transfer refunded money.
 
 ### Attendance and Occupancy
 
@@ -110,6 +101,12 @@ Access to pages and actions is controlled by role-based authorization.
     capacity without blocking check-in.
 -   Open attendance sessions can be automatically closed at the
     configured closing time when the Laravel scheduler is running.
+
+### Member Concerns
+
+- Members can submit and track attendance, payment, equipment, and other concerns.
+- Staff and Admin can respond and update statuses. Members receive updates through notifications.
+- Members can rate each resolved concern once and leave optional feedback.
 
 ### Operating Schedules and Gym Closures
 
@@ -247,6 +244,9 @@ migrations on a new local database. Do not use
 `php artisan migrate:fresh`, `php artisan migrate:refresh`, or
 `php artisan db:wipe` against a database containing records you want to
 keep.
+
+After importing `schema.sql` on a new installation, run `php artisan migrate`
+to apply the remaining schema changes, including the concern tables.
 
 ### 7. Generate the application key
 

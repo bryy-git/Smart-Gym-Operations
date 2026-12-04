@@ -19,7 +19,7 @@
     <section class="record-directory-panel attendance-occupancy" aria-labelledby="occupancy-heading">
         <div class="attendance-occupancy-summary">
             <h2 id="occupancy-heading">Current occupancy</h2>
-            <p id="occupancy-value" class="attendance-occupancy-value" data-occupancy-endpoint="{{ route($routePrefix.'attendance.occupancy') }}">
+            <p id="occupancy-value" class="attendance-occupancy-value" data-attendance-revision="{{ $revision }}">
                 {{ number_format($occupancy['occupancy']) }}@if ($capacity !== null) / {{ number_format($capacity) }}@endif
             </p>
             <p id="occupancy-description" class="attendance-occupancy-description">{{ $capacity === null ? 'People in the gym. No capacity limit configured.' : 'People in the gym / maximum capacity' }}</p>

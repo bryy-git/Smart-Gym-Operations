@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\GymClosure;
 use App\Models\OperatingSchedule;
 use App\Services\ClosureAnnouncementService;
@@ -73,7 +74,7 @@ class OperatingScheduleController extends Controller
             $daySchedules = $this->lockDaySchedules($dayOfWeek);
             $this->ensureNoOverlap($daySchedules, $validated['opening_time'], $validated['closing_time']);
 
-            OperatingSchedule::query()->create([
+            $schedule = OperatingSchedule::query()->create([
                 'day_of_week' => $dayOfWeek,
                 'opening_time' => $validated['opening_time'],
                 'closing_time' => $validated['closing_time'],
@@ -81,6 +82,7 @@ class OperatingScheduleController extends Controller
                 'updated_by' => $request->user()->user_id,
                 'updated_at' => now(),
             ]);
+            ActivityLog::record($request, 'Operating interval added', 'Operating schedule', $schedule);
         });
 
         return redirect()
@@ -110,6 +112,7 @@ class OperatingScheduleController extends Controller
                 $schedule->save();
                 OperatingSchedule::query()->where('day_of_week', $day)->where('schedule_id', '<>', $schedule->schedule_id)->update(['is_open' => false]);
             }
+            ActivityLog::record($request, 'Weekday schedule updated', 'Operating schedule');
         });
         return redirect()->route('admin.operating-schedules.index')->with('success', 'Monday to Friday schedule updated.');
     }
@@ -144,6 +147,7 @@ class OperatingScheduleController extends Controller
             $lockedSchedule->updated_by = $request->user()->user_id;
             $lockedSchedule->updated_at = now();
             $lockedSchedule->save();
+            ActivityLog::record($request, 'Operating interval updated', 'Operating schedule', $lockedSchedule);
         });
 
         return redirect()
@@ -163,6 +167,9 @@ class OperatingScheduleController extends Controller
                 $schedule->updated_by = $request->user()->user_id;
                 $schedule->updated_at = now();
                 $schedule->save();
+            }
+            if ($daySchedules->isNotEmpty()) {
+                ActivityLog::record($request, self::DAY_NAMES[$dayOfWeek].' marked closed', 'Operating schedule');
             }
         });
 
@@ -193,11 +200,14 @@ class OperatingScheduleController extends Controller
     public function storeClosure(Request $request): RedirectResponse
     {
         $validated = $request->validate($this->closureRules());
-        GymClosure::query()->create([
-            ...$validated,
-            'closure_status' => $this->closureStatus($validated['start_datetime'], $validated['end_datetime']),
-            'created_by' => $request->user()->user_id,
-        ]);
+        DB::transaction(function () use ($request, $validated): void {
+            $closure = GymClosure::query()->create([
+                ...$validated,
+                'closure_status' => $this->closureStatus($validated['start_datetime'], $validated['end_datetime']),
+                'created_by' => $request->user()->user_id,
+            ]);
+            ActivityLog::record($request, 'Closure announcement created', 'Gym closure', $closure);
+        });
 
         return redirect()
             ->route('admin.gym-closures.index')
@@ -214,10 +224,13 @@ class OperatingScheduleController extends Controller
     public function updateClosure(Request $request, GymClosure $closure): RedirectResponse
     {
         $validated = $request->validate($this->closureRules());
-        $closure->update([
-            ...$validated,
-            'closure_status' => $this->closureStatus($validated['start_datetime'], $validated['end_datetime']),
-        ]);
+        DB::transaction(function () use ($request, $closure, $validated): void {
+            $closure->update([
+                ...$validated,
+                'closure_status' => $this->closureStatus($validated['start_datetime'], $validated['end_datetime']),
+            ]);
+            ActivityLog::record($request, 'Closure announcement updated', 'Gym closure', $closure);
+        });
 
         return redirect()
             ->route('admin.gym-closures.index')

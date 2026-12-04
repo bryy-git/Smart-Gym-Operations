@@ -148,7 +148,7 @@ html[data-theme="light"]:has(body:is(.operations-area, .member-area)) {
     --bs-btn-active-border-color: var(--portal-accent-hover);
 }
 
-[data-theme="light"] :is(.operations-area, .member-area) .record-directory {
+[data-theme="light"] :is(.operations-area, .member-area) :is(.record-directory, .gym-occupancy-page) {
     --directory-panel: var(--portal-surface);
     --directory-control: var(--portal-raised);
     --directory-border: var(--portal-border);

@@ -1,0 +1,167 @@
+.team-access-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1rem;
+}
+
+.team-access-toolbar h2 {
+    font-size: 1.12rem;
+    font-weight: 700;
+    margin-bottom: .2rem;
+}
+
+.team-access .team-access-table {
+    margin: 0;
+    table-layout: fixed;
+}
+
+.team-access .team-access-table :is(th, td) {
+    min-width: 0;
+    padding: .8rem clamp(.75rem, 2vw, 1.35rem);
+    border: 0;
+    border-top: 1px solid var(--directory-border);
+    background: transparent;
+    color: var(--directory-text);
+    font-size: .9rem;
+    text-align: start;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+.team-access .team-access-table thead th {
+    padding-block: .55rem;
+    background: var(--directory-control);
+    color: var(--directory-muted);
+    font-size: .8rem;
+    font-weight: 650;
+}
+
+.team-access-table thead th:first-child { width: 52%; }
+.team-access .team-access-table tr > :last-child { text-align: end; }
+.team-access-identity strong { font-weight: 700; }
+.team-access-identity .record-directory-meta { font-weight: 400; }
+.team-access-email { display: block; margin-top: .15rem; }
+.team-access-mobile-label { display: none; }
+
+.team-access-dialog {
+    width: min(calc(100% - 2rem), 36rem);
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    overflow: hidden;
+    border: 1px solid var(--directory-border);
+    border-radius: .85rem;
+    background: var(--directory-panel);
+    color: var(--directory-text);
+}
+
+.team-access-dialog[open],
+.team-access-dialog > form:not(.team-access-dialog-footer) {
+    display: flex;
+    flex-direction: column;
+}
+
+.team-access-dialog > form { min-height: 0; }
+.team-access-confirm { max-width: 28rem; }
+.team-access-dialog::backdrop { background: rgb(0 0 0 / 60%); }
+html:has(.team-access-dialog[open]) { overflow: hidden; }
+
+.team-access-dialog-header,
+.team-access-dialog-footer {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: .5rem;
+    padding: 1rem clamp(.85rem, 3vw, 1.35rem);
+}
+
+.team-access-dialog-header {
+    justify-content: space-between;
+    border-bottom: 1px solid var(--directory-border);
+}
+
+.team-access-dialog-header h2 { font-size: 1.25rem; font-weight: 700; }
+.team-access-dialog-header p { margin-top: .2rem; }
+.team-access-close { width: 2.75rem; flex-shrink: 0; }
+.team-access-close span { font-size: 1.4rem; line-height: 1; }
+
+.team-access-dialog-body {
+    display: grid;
+    gap: 1.25rem;
+    min-height: 0;
+    padding: 1.15rem clamp(.85rem, 3vw, 1.35rem);
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+.team-access-dialog-body .record-directory-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .85rem 1rem;
+}
+
+.team-access-dialog fieldset {
+    min-width: 0;
+    padding: 0;
+    border-top: 1px solid var(--directory-border);
+}
+
+.team-access-dialog legend {
+    float: none;
+    width: auto;
+    margin-bottom: .45rem;
+    padding-inline-end: .65rem;
+    font-size: .95rem;
+    font-weight: 700;
+}
+
+.team-access-dialog-body .team-access-rfid-fields {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .5rem;
+}
+
+.team-access-dialog fieldset p { margin-top: .45rem; }
+
+.team-access-errors {
+    padding: .7rem .85rem;
+    border: 1px solid var(--directory-muted);
+    border-radius: .5rem;
+    font-size: .875rem;
+}
+
+.team-access-errors ul { margin: .3rem 0 0; padding-inline-start: 1.25rem; }
+.team-access-dialog-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--directory-border); margin: 0; }
+.team-access-delete { margin-inline-end: auto; }
+
+@media (max-width: 680px) {
+    .team-access-table thead {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+
+    .team-access-table,
+    .team-access-table tbody { display: block; }
+    .team-access-table tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+        align-items: center;
+        gap: .55rem .75rem;
+        padding: .85rem;
+        border-top: 1px solid var(--directory-border);
+    }
+
+    .team-access .team-access-table tbody :is(th, td) { padding: 0; border: 0; }
+    .team-access-identity { grid-column: 1 / -1; }
+    .team-access-mobile-label { display: block; color: var(--directory-muted); font-size: .78rem; }
+    .team-access-actions { align-self: end; }
+}
+
+@media (max-width: 430px) {
+    .team-access-dialog-body .record-directory-fields:not(.team-access-rfid-fields) { grid-template-columns: minmax(0, 1fr); }
+    .operations-area .team-access .team-access-dialog-footer .record-directory-button { padding-inline: .6rem; }
+}

@@ -14,7 +14,7 @@
         <div class="record-directory-entry" data-rfid-wifi-setup data-attendance-endpoint="{{ $attendanceEndpoint }}">
             <p>The ESP32 keeps its Wi-Fi settings after you sign out or restart it. Use this form when you need to change networks or passwords.</p>
             <p data-rfid-last-network hidden>Last Wi-Fi saved from this browser <strong data-rfid-last-ssid></strong></p>
-            <p>To change Wi-Fi, use desktop Chrome, connect the ESP32 by USB, and close the PlatformIO Monitor. Enter the name of a 2.4 GHz network.</p>
+            <p>Open this page on localhost or HTTPS in a desktop browser that supports Web Serial. Connect the ESP32 by USB, close the PlatformIO Monitor, and enter the name of a 2.4 GHz network.</p>
             <div class="record-directory-fields">
                 <label>Wi-Fi name (SSID)
                     <input id="rfid-wifi-ssid" type="text" maxlength="32" required autocomplete="off" spellcheck="false">

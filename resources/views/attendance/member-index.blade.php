@@ -32,7 +32,7 @@
     </section>
 
     <x-record-table id="member-attendance-history" heading="Attendance history" noun="visit" :records="$attendances"
-        pagination-view="pagination::bootstrap-5" :columns="['Check-in', 'Check-out', 'Source', 'Status']" empty="No attendance records are available.">
+        pagination-view="pagination::bootstrap-5" :columns="['Check-in', 'Check-out', 'Source', 'Status', 'Actions']" empty="No attendance records are available.">
         @foreach ($attendances as $attendance)
             <tr role="row">
                 <x-record-cell label="Check-in">
@@ -56,6 +56,9 @@
                     <span @class(['record-directory-status', 'record-directory-status-active' => $attendance->check_out_at === null])>
                         {{ $attendance->check_out_at === null ? 'Open' : 'Closed' }}
                     </span>
+                </x-record-cell>
+                <x-record-cell label="Actions">
+                    <a class="record-directory-button" href="{{ route('member.concerns.create', ['category' => 'Attendance', 'attendance_id' => $attendance->attendance_id]) }}">Report issue</a>
                 </x-record-cell>
             </tr>
         @endforeach

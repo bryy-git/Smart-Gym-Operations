@@ -10,3 +10,4 @@ require __DIR__.'/dashboards.php';
 require __DIR__.'/member-management.php';
 require __DIR__.'/operations.php';
 require __DIR__.'/member-portal.php';
+require __DIR__.'/occupancy.php';

@@ -2,16 +2,18 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Member;
 use App\Models\Membership;
 use App\Models\Payment;
-use App\Services\RefundService;
+use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\Rule;
 use RuntimeException;
@@ -29,7 +31,6 @@ class PaymentController extends Controller
         return view('payments.index', [
             'routePrefix' => $this->routePrefix($request),
             'payments' => $payments,
-            'paymentFilters' => $filters,
             'search' => $filters['search'] ?? '',
             'method' => $filters['method'] ?? '',
             'dateFrom' => $filters['date_from'] ?? '',
@@ -40,14 +41,16 @@ class PaymentController extends Controller
     public function downloadPdf(Request $request): Response|RedirectResponse
     {
         $filters = $this->paymentFilters($request);
-        $generatedAt = now();
+        $generatedAt = now(Payment::DISPLAY_TIMEZONE);
         $rows = [];
 
         foreach ($this->filteredPayments($filters)->with('membership.member')->lazy() as $payment) {
             $member = $payment->membership->member;
+            $receivedAt = $payment->localPaymentDate();
             $rows[] = [
                 'member' => trim($member->first_name.' '.$member->last_name),
-                'received' => $payment->payment_date->format('M j, Y g:i A'),
+                'received_date' => $receivedAt->format('M j, Y'),
+                'received_time' => $receivedAt->format('g:i A'),
                 'plan' => $payment->membership->plan_name_snapshot,
                 'method' => $payment->payment_method,
                 'reference' => $payment->reference_number,
@@ -57,7 +60,8 @@ class PaymentController extends Controller
 
         try {
             $pdf = Process::timeout(60)->env(['PYTHONPATH' => config('payment_reports.packages')])->input(json_encode([
-                'generated_at' => $generatedAt->format('M j, Y g:i A T'),
+                'generated_date' => $generatedAt->format('M j, Y'),
+                'generated_time' => $generatedAt->format('g:i A'),
                 'filters' => (object) $filters,
                 'rows' => $rows,
             ], JSON_THROW_ON_ERROR))->run([
@@ -120,11 +124,15 @@ class PaymentController extends Controller
             )
             ->when(
                 $filters['date_from'] ?? null,
-                fn (Builder $query, string $from): Builder => $query->where('payment_date', '>=', Carbon::parse($from)->startOfDay()),
+                fn (Builder $query, string $from): Builder => $query->where(
+                    'payment_date', '>=', Carbon::parse($from, Payment::DISPLAY_TIMEZONE)->startOfDay()->utc(),
+                ),
             )
             ->when(
                 $filters['date_to'] ?? null,
-                fn (Builder $query, string $to): Builder => $query->where('payment_date', '<', Carbon::parse($to)->addDay()->startOfDay()),
+                fn (Builder $query, string $to): Builder => $query->where(
+                    'payment_date', '<', Carbon::parse($to, Payment::DISPLAY_TIMEZONE)->addDay()->startOfDay()->utc(),
+                ),
             )
             ->orderByDesc('payment_date')
             ->orderByDesc('payment_id');
@@ -149,40 +157,45 @@ class PaymentController extends Controller
             'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
             'payment_method' => ['required', Rule::in(['Cash', 'GCash', 'Card', 'Other'])],
             'reference_number' => ['nullable', 'string', 'max:150'],
-            'payment_date' => ['required', 'date', 'before_or_equal:now'],
+            'payment_date' => ['bail', 'required', 'date', function (string $attribute, string $value, Closure $fail): void {
+                if (Carbon::parse($value, Payment::DISPLAY_TIMEZONE)->isFuture()) {
+                    $fail('The payment date must be now or earlier.');
+                }
+            }],
             'notes' => ['nullable', 'string', 'max:5000'],
         ]);
 
-        $payment = Payment::create([
-            'membership_id' => $validated['membership_id'],
-            'amount' => $validated['amount'],
-            'payment_method' => $validated['payment_method'],
-            'reference_number' => $validated['reference_number'] ?? null,
-            'payment_date' => Carbon::parse($validated['payment_date']),
-            'received_by' => $request->user()->user_id,
-            'notes' => $validated['notes'] ?? null,
-        ]);
+        $payment = DB::transaction(function () use ($request, $validated): Payment {
+            $payment = Payment::create([
+                'membership_id' => $validated['membership_id'],
+                'amount' => $validated['amount'],
+                'payment_method' => $validated['payment_method'],
+                'reference_number' => $validated['reference_number'] ?? null,
+                'payment_date' => Carbon::parse($validated['payment_date'], Payment::DISPLAY_TIMEZONE)->utc(),
+                'received_by' => $request->user()->user_id,
+                'notes' => $validated['notes'] ?? null,
+            ]);
+            ActivityLog::record($request, 'Payment recorded', 'Payment', $payment);
+
+            return $payment;
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'payments.show', $payment)
             ->with('success', 'Payment recorded successfully.');
     }
 
-    public function show(Request $request, Payment $payment, RefundService $refundService): View
+    public function show(Request $request, Payment $payment): View
     {
         $payment->load([
             'membership.member.user',
             'membership.plan',
             'receiver',
-            'refunds.requester',
-            'refunds.reviewer',
         ]);
 
         return view('payments.show', [
             'routePrefix' => $this->routePrefix($request),
             'payment' => $payment,
-            'approvedRefundTotal' => $refundService->approvedRefundTotal($payment),
-            'remainingBalance' => $refundService->remainingBalance($payment),
         ]);
     }
 
@@ -214,7 +227,6 @@ class PaymentController extends Controller
     public function memberShow(
         Request $request,
         Payment $payment,
-        RefundService $refundService,
     ): View {
         $member = $this->memberForUser($request);
         $payment = Payment::query()
@@ -225,7 +237,6 @@ class PaymentController extends Controller
 
         return view('payments.member-show', [
             'payment' => $payment,
-            'approvedRefundTotal' => $refundService->approvedRefundTotal($payment),
         ]);
     }
 

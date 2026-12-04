@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Attendance;
 use App\Models\GymClosure;
 use App\Models\OperatingSchedule;
 use Illuminate\Support\Carbon;
@@ -11,15 +12,10 @@ class GymHoursService
 {
     public function today(Carbon $now, Collection $closures): array
     {
-        $now = $now->copy()->setTimezone('Asia/Manila');
+        $now = $now->copy()->setTimezone(Attendance::DISPLAY_TIMEZONE);
         $today = $now->copy()->startOfDay();
         $tomorrow = $today->copy()->addDay();
-        $schedules = OperatingSchedule::query()
-            ->where('is_open', true)
-            ->whereColumn('opening_time', '<', 'closing_time')
-            ->orderBy('opening_time')
-            ->get()
-            ->groupBy('day_of_week');
+        $schedules = $this->weeklySchedules();
         $intervals = $this->openIntervals($today, $schedules, $closures);
         $remaining = collect($intervals)->first(fn (array $interval): bool => $interval['end']->gt($now));
         $isOpen = $remaining !== null && $remaining['start']->lte($now);
@@ -35,7 +31,28 @@ class GymHoursService
         ];
     }
 
-    private function openIntervals(Carbon $date, Collection $schedules, Collection $closures): array
+    public function weeklySchedules(): Collection
+    {
+        return OperatingSchedule::query()
+            ->where('is_open', true)
+            ->whereColumn('opening_time', '<', 'closing_time')
+            ->orderBy('opening_time')
+            ->get()
+            ->groupBy('day_of_week');
+    }
+
+    public function attendanceClosingTime(Carbon $checkIn, Collection $schedules): ?Carbon
+    {
+        $local = $checkIn->copy()->setTimezone(Attendance::DISPLAY_TIMEZONE);
+        $closing = collect($schedules->get($local->dayOfWeekIso, []))
+            ->pluck('closing_time')
+            ->filter(fn (string $time): bool => $time > $local->format('H:i:s'))
+            ->min();
+
+        return $closing === null ? null : $local->setTimeFromTimeString($closing);
+    }
+
+    public function openIntervals(Carbon $date, Collection $schedules, Collection $closures): array
     {
         $intervals = [];
         foreach ($schedules->get($date->dayOfWeekIso, []) as $schedule) {

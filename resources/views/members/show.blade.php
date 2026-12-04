@@ -16,6 +16,9 @@
         @if ($member->member_status !== 'Active' || $user->account_status !== 'Active')
             <a class="button success" href="{{ route($routePrefix.'members.status.confirm', [$member, 'Active']) }}">Reactivate</a>
         @endif
+        @if ($routePrefix === 'admin.')
+            <a class="button danger" href="{{ route('admin.members.delete.confirm', $member) }}">Delete member</a>
+        @endif
     </div>
 </div>
 @if ($statusesMismatch)

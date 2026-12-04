@@ -10,11 +10,16 @@ use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class AttendanceService
 {
     public const MAXIMUM_CAPACITY_SETTING = 'attendance.maximum_capacity';
+
+    private const REVISION_SETTING = 'attendance.live_revision';
+
+    public function __construct(private readonly GymHoursService $gymHours) {}
 
     public function checkIn(Member $member, string $source): Attendance
     {
@@ -32,10 +37,13 @@ class AttendanceService
                 ]);
             }
 
-            return $lockedMember->attendances()->create([
+            $attendance = $lockedMember->attendances()->create([
                 'check_in_at' => now(),
                 'attendance_source' => $source,
             ]);
+            $this->advanceLiveRevision();
+
+            return $attendance;
         });
     }
 
@@ -65,6 +73,7 @@ class AttendanceService
 
             $openAttendance->check_out_at = $checkOutAt;
             $openAttendance->save();
+            $this->advanceLiveRevision();
 
             return $openAttendance;
         });
@@ -134,26 +143,61 @@ class AttendanceService
             $lockedAttendance->check_in_at = $checkInAt;
             $lockedAttendance->check_out_at = $checkOutAt;
             $lockedAttendance->save();
+            $this->advanceLiveRevision();
 
             return $lockedAttendance;
         });
     }
 
-    public function currentOccupancy(): int
+    public function liveRevision(Carbon $now): string
     {
-        return Attendance::query()->where('check_in_at', '<=', now())->whereNull('check_out_at')->count();
+        $revision = SystemSetting::query()->where('setting_key', self::REVISION_SETTING)->value('setting_value');
+
+        // Reconcile scheduled closing and related record changes even without an attendance write.
+        return hash('sha256', $revision.':'.$now->copy()->utc()->format('Y-m-d H:i'));
     }
 
-    public function occupancy(): array
+    public function advanceLiveRevision(): void
+    {
+        SystemSetting::query()->upsert([
+            'setting_key' => self::REVISION_SETTING,
+            'setting_value' => (string) Str::uuid(),
+            'updated_at' => now(),
+        ], ['setting_key'], ['setting_value', 'updated_at']);
+    }
+
+    public function currentOccupancy(?Carbon $now = null): int
+    {
+        $now ??= now();
+        $sessions = Attendance::query()->whereNull('check_out_at')
+            ->where('check_in_at', '<=', $now->copy()->utc())
+            ->get(['member_id', 'check_in_at']);
+        if ($sessions->isEmpty()) {
+            return 0;
+        }
+
+        $schedules = $this->gymHours->weeklySchedules();
+
+        return $sessions->filter(function (Attendance $session) use ($now, $schedules): bool {
+            $closing = $this->gymHours->attendanceClosingTime($session->check_in_at, $schedules);
+
+            return $closing === null || $closing->gt($now);
+        })->unique('member_id')->count();
+    }
+
+    public function maximumCapacity(): ?int
     {
         $settingValue = SystemSetting::query()
             ->where('setting_key', self::MAXIMUM_CAPACITY_SETTING)
             ->value('setting_value');
         $maximumCapacity = filter_var($settingValue, FILTER_VALIDATE_INT);
-        $maximumCapacity = $maximumCapacity !== false && $maximumCapacity > 0
-            ? $maximumCapacity
-            : null;
-        $occupancy = $this->currentOccupancy();
+        return $maximumCapacity !== false && $maximumCapacity > 0 ? $maximumCapacity : null;
+    }
+
+    public function occupancy(?Carbon $now = null): array
+    {
+        $maximumCapacity = $this->maximumCapacity();
+        $occupancy = $this->currentOccupancy($now);
 
         return [
             'occupancy' => $occupancy,
@@ -174,6 +218,7 @@ class AttendanceService
                     'updated_at' => now(),
                 ],
             );
+            $this->advanceLiveRevision();
         });
     }
 

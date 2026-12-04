@@ -41,8 +41,9 @@
                 <input id="reference_number" name="reference_number" maxlength="150" value="{{ old('reference_number') }}">
             </div>
             <div class="field">
-                <label for="payment_date">Payment Date and Time</label>
-                <input id="payment_date" name="payment_date" type="datetime-local" value="{{ old('payment_date', now()->format('Y-m-d\TH:i')) }}" max="{{ now()->format('Y-m-d\TH:i') }}" required>
+                @php($paymentDateMax = now(\App\Models\Payment::DISPLAY_TIMEZONE)->format('Y-m-d\TH:i'))
+                <label for="payment_date">Payment Date and Time (PHT)</label>
+                <input id="payment_date" name="payment_date" type="datetime-local" value="{{ old('payment_date', $paymentDateMax) }}" max="{{ $paymentDateMax }}" required>
             </div>
             <div class="field">
                 <label for="notes">Notes (optional)</label>

@@ -25,3 +25,12 @@ foreach (['admin', 'staff'] as $audience) {
             Route::get('/members/{member}', 'show')->whereNumber('member')->name('members.show');
         });
 }
+
+Route::middleware(['auth', 'active.account', 'role:Admin'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->controller(MemberManagementController::class)
+    ->group(function (): void {
+        Route::get('/members/{member}/delete', 'confirmDelete')->whereNumber('member')->name('members.delete.confirm');
+        Route::delete('/members/{member}', 'destroy')->whereNumber('member')->name('members.destroy');
+    });

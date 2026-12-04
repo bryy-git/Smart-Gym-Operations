@@ -138,14 +138,11 @@
                     <span class="admin-attendance-axis-title admin-attendance-axis-title--date">{{ $attendanceDaysPerPoint === 1 ? 'Date' : 'Period start date' }}</span>
                 </div>
                 <p class="admin-chart-footnote">Each member counts once per day (Philippine time).</p>
-                <details class="admin-overview-chart-values">
-                    <summary>Attendance data</summary>
-                    <dl>
-                        @foreach ($attendanceChart as $point)
-                            <div><dt>{{ $point['detail'] }}</dt><dd>{{ $point['value'] }} {{ Str::plural($attendanceUnit, $point['value']) }}</dd></div>
-                        @endforeach
-                    </dl>
-                </details>
+                <x-chart-data-dialog id="attendance-trend-data" title="Attendance data">
+                    @foreach ($attendanceChart as $point)
+                        <div><dt>{{ $point['detail'] }}</dt><dd>{{ $point['value'] }} {{ Str::plural($attendanceUnit, $point['value']) }}</dd></div>
+                    @endforeach
+                </x-chart-data-dialog>
             @endif
         </figure>
 
@@ -185,14 +182,11 @@
                         @endforeach
                     </div>
                 </div>
-                <details class="admin-overview-chart-values">
-                    <summary>Monthly payment totals</summary>
-                    <dl>
-                        @foreach ($revenueChart as $month)
-                            <div><dt>{{ $month['period'] }}</dt><dd>₱{{ number_format($month['value'], 2) }}</dd></div>
-                        @endforeach
-                    </dl>
-                </details>
+                <x-chart-data-dialog id="payment-trend-data" title="Monthly payment totals">
+                    @foreach ($revenueChart as $month)
+                        <div><dt>{{ $month['period'] }}</dt><dd>₱{{ number_format($month['value'], 2) }}</dd></div>
+                    @endforeach
+                </x-chart-data-dialog>
             @endif
         </figure>
     </div>

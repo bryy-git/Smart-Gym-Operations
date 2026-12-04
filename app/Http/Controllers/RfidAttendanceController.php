@@ -4,7 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Exceptions\ExpiredMembershipException;
 use App\Models\Member;
+use App\Models\User;
 use App\Services\AttendanceService;
+use App\Services\ClosureAnnouncementService;
+use App\Services\GymHoursService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -13,6 +16,13 @@ use Illuminate\Validation\ValidationException;
 
 class RfidAttendanceController extends Controller
 {
+    private const GYM_DISPLAY_HEADER = 'X-RFID-Gym-Display';
+
+    public function __construct(
+        private readonly GymHoursService $gymHours,
+        private readonly ClosureAnnouncementService $closures,
+    ) {}
+
     private function deviceIsAuthorized(Request $request): bool
     {
         $token = config('rfid.device_token');
@@ -26,9 +36,38 @@ class RfidAttendanceController extends Controller
             return response()->json(['message' => 'RFID device authorization failed.'], 401);
         }
 
-        DB::connection()->getPdo();
+        return response()->json(['ready' => true])
+            ->header('Cache-Control', 'no-store')
+            ->header(self::GYM_DISPLAY_HEADER, $this->gymDisplay());
+    }
 
-        return response()->json(['ready' => true])->header('Cache-Control', 'no-store');
+    private function gymDisplay(): string
+    {
+        $now = now();
+        $hours = $this->gymHours->today($now, $this->closures->relevant($now)->get());
+        if ($hours['closesAt'] !== null) {
+            return 'OPEN';
+        }
+
+        $opening = $hours['opensAt'];
+        if ($opening === null) {
+            return 'CHECK GYM|SCHEDULE';
+        }
+
+        $today = $hours['date'];
+        $label = match (true) {
+            $opening->isSameDay($today) => 'OPENS AT',
+            $opening->isSameDay($today->copy()->addDay()) => 'TOMORROW',
+            default => 'OPENS '.strtoupper($opening->format('M j')),
+        };
+
+        return $label.'|'.$opening->format('g:i A');
+    }
+
+    private function welcomeName(?string $firstName): string
+    {
+        $firstWord = Str::before(Str::squish($firstName ?? ''), ' ');
+        return substr(strtoupper(preg_replace('/[^A-Za-z\-\x27]/', '', Str::ascii($firstWord))), 0, 15);
     }
 
     public function __invoke(Request $request, AttendanceService $attendanceService): JsonResponse
@@ -37,27 +76,39 @@ class RfidAttendanceController extends Controller
             return response()->json(['message' => 'RFID device authorization failed.'], 401);
         }
 
+        $gymDisplay = null;
         try {
             $scan = $request->validate([
                 'uid' => ['required', 'string', 'regex:/\A(?:[A-F0-9]{8}|[A-F0-9]{14}|[A-F0-9]{20})\z/'],
                 'reader' => ['required', 'in:ENTRY,EXIT'],
             ]);
 
-            return DB::transaction(function () use ($scan, $attendanceService): JsonResponse {
+            $gymDisplay = $scan['reader'] === 'ENTRY' ? $this->gymDisplay() : null;
+            $response = DB::transaction(function () use ($scan, $attendanceService, $gymDisplay): JsonResponse {
                 $member = Member::query()->where('rfid_uid', $scan['uid'])->lockForUpdate()->first();
+                $teamAccount = User::query()->where('rfid_uid', $scan['uid'])->lockForUpdate()->first();
+                if ($teamAccount !== null && $member !== null) {
+                    return response()->json(['message' => 'RFID card has conflicting assignments.'], 409);
+                }
+                if ($teamAccount !== null && in_array($teamAccount->role, ['Admin', 'Staff'], true) && $teamAccount->account_status === 'Active') {
+                    return response()->json(['message' => $teamAccount->role.' access granted.'])
+                        ->header('X-RFID-Welcome-Name', $this->welcomeName($teamAccount->first_name));
+                }
                 if ($member === null) {
                     return response()->json(['message' => 'RFID card is unregistered.'], 404)
                         ->header('X-RFID-Result', 'card_not_registered');
                 }
 
                 if ($scan['reader'] === 'ENTRY') {
+                    if ($gymDisplay !== 'OPEN') {
+                        return response()->json(['message' => 'The gym is closed.'], 403)
+                            ->header('X-RFID-Result', 'gym_closed');
+                    }
+
                     $attendance = $attendanceService->checkIn($member, 'RFID');
 
-                    $firstWord = Str::before(Str::squish($member->first_name), ' ');
-                    $displayName = strtoupper(preg_replace('/[^A-Za-z\-\x27]/', '', Str::ascii($firstWord)));
-
                     return response()->json(['message' => 'Checked in.', 'attendance_id' => $attendance->getKey()])
-                        ->header('X-RFID-Welcome-Name', substr($displayName, 0, 15));
+                        ->header('X-RFID-Welcome-Name', $this->welcomeName($member->first_name));
                 }
 
                 $openVisit = $member->attendances()->whereNull('check_out_at')->first();
@@ -70,10 +121,16 @@ class RfidAttendanceController extends Controller
                 return response()->json(['message' => 'Checked out.', 'attendance_id' => $attendance->getKey()]);
             }, 3);
         } catch (ExpiredMembershipException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 422)
+            $response = response()->json(['message' => $exception->getMessage()], 422)
                 ->header('X-RFID-Result', 'membership_expired');
         } catch (ValidationException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 422);
+            $response = response()->json(['message' => $exception->getMessage()], 422);
         }
+
+        if ($gymDisplay !== null) {
+            $response->header(self::GYM_DISPLAY_HEADER, $gymDisplay);
+        }
+
+        return $response;
     }
 }

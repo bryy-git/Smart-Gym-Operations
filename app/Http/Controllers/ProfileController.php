@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Member;
+use App\Models\ActivityLog;
 use App\Models\User;
 use App\Services\MemberProfileService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
@@ -57,7 +58,12 @@ class ProfileController extends Controller
 
         $validated = $request->validate($rules);
 
-        $profileService->update($user, $member, $validated);
+        DB::transaction(function () use ($request, $profileService, $user, $member, $validated): void {
+            $changed = $profileService->update($user, $member, $validated);
+            if ($changed && $user->role === 'Member') {
+                ActivityLog::record($request, 'Profile updated', 'Account');
+            }
+        });
 
         return redirect()
             ->route('profile.edit')
@@ -79,7 +85,12 @@ class ProfileController extends Controller
 
         /** @var User $user */
         $user = $request->user();
-        $profileService->updatePassword($user, $validated['password']);
+        DB::transaction(function () use ($request, $profileService, $user, $validated): void {
+            $profileService->updatePassword($user, $validated['password']);
+            if ($user->role === 'Member') {
+                ActivityLog::record($request, 'Password changed', 'Account');
+            }
+        });
 
         $request->session()->regenerate();
 

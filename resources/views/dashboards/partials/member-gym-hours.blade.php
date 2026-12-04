@@ -1,4 +1,4 @@
-<section class="record-directory-panel member-dashboard-card" aria-labelledby="member-gym-hours">
+<section class="member-dashboard-card" aria-labelledby="member-gym-hours">
     <div class="record-directory-list-heading">
         <h2 id="member-gym-hours">Gym Hours Today</h2>
         <a href="{{ route('member.operating-schedules.index') }}">View weekly schedule</a>
@@ -30,7 +30,6 @@
 
     @if ($gymHours['intervals'] !== [])
         <div class="member-gym-hours-today">
-            <p class="record-directory-meta">Today’s hours</p>
             <ul role="list">
                 @foreach ($gymHours['intervals'] as $interval)
                     <li><time datetime="{{ $interval['start']->toIso8601String() }}">{{ $interval['start']->format('g:i A') }}</time>–<time datetime="{{ $interval['end']->toIso8601String() }}">{{ $interval['end']->format('g:i A') }}</time></li>

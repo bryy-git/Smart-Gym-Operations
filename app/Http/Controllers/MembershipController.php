@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Member;
 use App\Models\Membership;
 use App\Models\MembershipPlan;
@@ -188,17 +189,22 @@ class MembershipController extends Controller
             ? null
             : Membership::query()->findOrFail($validated['membership_id']);
 
-        $membership = $membershipService->assignPaidMembership(
-            $member,
-            $plan,
-            $request->user(),
-            $validated['payment_method'],
-            $validated['reference_number'] ?? null,
-            $validated['payment_notes'] ?? null,
-            $renewalOf,
-            $activationService,
-            isset($validated['expected_membership_id']) ? (int) $validated['expected_membership_id'] : null,
-        );
+        $membership = DB::transaction(function () use ($request, $membershipService, $activationService, $member, $plan, $renewalOf, $validated): Membership {
+            $membership = $membershipService->assignPaidMembership(
+                $member,
+                $plan,
+                $request->user(),
+                $validated['payment_method'],
+                $validated['reference_number'] ?? null,
+                $validated['payment_notes'] ?? null,
+                $renewalOf,
+                $activationService,
+                isset($validated['expected_membership_id']) ? (int) $validated['expected_membership_id'] : null,
+            );
+            ActivityLog::record($request, 'Paid membership assigned', 'Membership', $membership);
+
+            return $membership;
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'memberships.show', $membership)
@@ -247,7 +253,10 @@ class MembershipController extends Controller
         ]);
         $member = $this->memberForUser($request);
 
-        $membershipService->createPurchaseRequest($member, $plan, $request->user(), $validated['request_reason'] ?? null);
+        DB::transaction(function () use ($request, $membershipService, $member, $plan, $validated): void {
+            $purchase = $membershipService->createPurchaseRequest($member, $plan, $request->user(), $validated['request_reason'] ?? null);
+            ActivityLog::record($request, 'Membership purchase requested', 'Membership request', $purchase);
+        });
 
         return redirect()
             ->route('member.memberships.index')
@@ -266,7 +275,10 @@ class MembershipController extends Controller
         $member = $this->memberForUser($request);
 
         $plan = MembershipPlan::query()->findOrFail($validated['plan_id']);
-        $membershipService->createRenewalRequest($member, $membership, $plan, $request->user(), $validated['request_reason'] ?? null);
+        DB::transaction(function () use ($request, $membershipService, $member, $membership, $plan, $validated): void {
+            $renewal = $membershipService->createRenewalRequest($member, $membership, $plan, $request->user(), $validated['request_reason'] ?? null);
+            ActivityLog::record($request, 'Membership renewal requested', 'Membership request', $renewal);
+        });
 
         return redirect()
             ->route('member.memberships.index')
@@ -342,7 +354,12 @@ class MembershipController extends Controller
             'decision_reason' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $createdMembership = $membershipService->approveRequest($membershipRequest, $request->user(), $validated, $activationService);
+        $createdMembership = DB::transaction(function () use ($request, $membershipRequest, $membershipService, $activationService, $validated): Membership {
+            $membership = $membershipService->approveRequest($membershipRequest, $request->user(), $validated, $activationService);
+            ActivityLog::record($request, 'Membership request approved', 'Membership request', $membershipRequest);
+
+            return $membership;
+        });
         /*
         DB::transaction(function () use (
             $membershipRequest,
@@ -399,7 +416,10 @@ class MembershipController extends Controller
             'decision_reason' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $membershipService->rejectRequest($membershipRequest, $request->user(), $validated['decision_reason'] ?? null);
+        DB::transaction(function () use ($request, $membershipRequest, $membershipService, $validated): void {
+            $membershipService->rejectRequest($membershipRequest, $request->user(), $validated['decision_reason'] ?? null);
+            ActivityLog::record($request, 'Membership request rejected', 'Membership request', $membershipRequest);
+        });
         /*
         DB::transaction(function () use ($membershipRequest, $request, $validated): void {
             $lockedRequest = MembershipRequest::query()

@@ -25,6 +25,7 @@ class User extends Authenticatable
         'password',
         'role',
         'account_status',
+        'rfid_uid',
     ];
 
     protected $hidden = [
@@ -56,16 +57,6 @@ class User extends Authenticatable
     public function receivedPayments(): HasMany
     {
         return $this->hasMany(Payment::class, 'received_by', 'user_id');
-    }
-
-    public function requestedRefunds(): HasMany
-    {
-        return $this->hasMany(Refund::class, 'requested_by', 'user_id');
-    }
-
-    public function reviewedRefunds(): HasMany
-    {
-        return $this->hasMany(Refund::class, 'reviewed_by', 'user_id');
     }
 
     public function attendanceCorrections(): HasMany

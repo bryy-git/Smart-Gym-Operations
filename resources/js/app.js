@@ -243,6 +243,65 @@ const initializePaymentFilters = () => {
     updateButton();
 };
 
+const initializePaymentPdfDialog = () => {
+    const dialog = document.getElementById('payment-pdf-dialog');
+    if (!dialog) return;
+
+    const form = dialog.querySelector('form');
+    const { date_from: dateFrom, date_to: dateTo } = form.elements;
+    const validateDates = () => {
+        const invalidRange = dateFrom.value && dateTo.value && dateTo.value < dateFrom.value;
+        dateTo.setCustomValidity(invalidRange ? 'Date to must be on or after Date from.' : '');
+    };
+
+    document.querySelector('[data-open-payment-pdf]').addEventListener('click', () => {
+        form.reset();
+        validateDates();
+        dialog.showModal();
+    });
+    form.addEventListener('input', validateDates);
+    dialog.querySelector('[data-cancel-payment-pdf]').addEventListener('click', () => dialog.close());
+    form.addEventListener('submit', () => dialog.close());
+};
+
+const initializeChartDataDialogs = (signal) => {
+    document.querySelectorAll('[data-chart-data-trigger]').forEach((trigger) => {
+        const dialog = document.getElementById(trigger.getAttribute('aria-controls'));
+        trigger.addEventListener('click', () => dialog.showModal(), { signal });
+        dialog.querySelector('[data-chart-data-close]').addEventListener('click', () => dialog.close(), { signal });
+        dialog.addEventListener('click', (event) => {
+            if (event.target === dialog) dialog.close();
+        }, { signal });
+        document.addEventListener('turbo:before-cache', () => dialog.close(), { signal });
+    });
+};
+
+const initializeTeamAccessDialogs = (signal) => {
+    const page = document.querySelector('[data-team-access]');
+    if (!page) return;
+
+    page.addEventListener('click', (event) => {
+        const trigger = event.target.closest('[data-team-dialog-open]');
+        if (trigger) {
+            document.getElementById(trigger.getAttribute('aria-controls')).showModal();
+        }
+
+        if (event.target.closest('[data-team-dialog-close]') || event.target.matches('.team-access-dialog')) {
+            event.target.closest('dialog').close();
+        }
+    }, { signal });
+
+    const reopen = page.querySelector('[data-team-dialog-reopen]');
+    if (reopen) {
+        reopen.showModal();
+        reopen.removeAttribute('data-team-dialog-reopen');
+    }
+
+    document.addEventListener('turbo:before-cache', () => {
+        page.querySelectorAll('.team-access-dialog[open]').forEach((dialog) => dialog.close());
+    }, { signal });
+};
+
 const initializeFormFeedback = () => {
     document.querySelectorAll('.js-loading-form button[type="submit"]').forEach((button) => {
         button.dataset.turboSubmitsWith = button.dataset.loadingLabel || 'Please wait...';
@@ -383,8 +442,15 @@ const initializeApplication = () => {
         calendarYear.form.querySelector('button').hidden = true;
         calendarYear.addEventListener('change', () => calendarYear.form.requestSubmit());
     }
+    const calendarMonth = document.querySelector('[data-current-calendar-month]');
+    if (calendarMonth) {
+        calendarMonth.closest('.member-calendar-scroll').scrollLeft = calendarMonth.offsetLeft;
+    }
     initializePaymentFilters();
+    initializePaymentPdfDialog();
+    initializeChartDataDialogs(pageController.signal);
     initializeFormFeedback();
+    initializeTeamAccessDialogs(pageController.signal);
     initializeThemeToggle();
     if (initialLoad || document.body.classList.contains('landing')) {
         initializeMotion(pageController.signal);

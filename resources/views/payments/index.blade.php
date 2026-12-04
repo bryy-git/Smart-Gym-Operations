@@ -7,15 +7,39 @@
     $filtered = $search !== '' || $method !== '' || $dateFrom !== '' || $dateTo !== '';
     $formatDate = fn (string $date) => \Illuminate\Support\Carbon::parse($date)->format('M j, Y');
 @endphp
-<x-record-page title="Payments" description="Find recorded payments and open their membership and refund details.">
+<x-record-page title="Payments" description="Find recorded payments and review their details.">
     <x-slot:actions>
         <div class="record-directory-actions">
-            <a class="record-directory-button" data-turbo="false" href="{{ route($routePrefix.'payments.download-pdf', $paymentFilters) }}">Download PDF</a>
+            <button class="record-directory-button" type="button" aria-haspopup="dialog" aria-controls="payment-pdf-dialog" data-open-payment-pdf>Download PDF</button>
             <a class="record-directory-button record-directory-primary" href="{{ route($routePrefix.'payments.create') }}">Record Payment</a>
         </div>
     </x-slot:actions>
+    <dialog id="payment-pdf-dialog" class="record-directory-panel payment-pdf-dialog" aria-labelledby="payment-pdf-title" aria-describedby="payment-pdf-description">
+        <form class="record-directory-toolbar" method="GET" action="{{ route($routePrefix.'payments.download-pdf') }}" data-turbo="false">
+            <div class="record-directory-list-heading"><h2 id="payment-pdf-title">Download payments PDF</h2></div>
+            <p id="payment-pdf-description" class="record-directory-meta">Choose the payment dates in Philippine time. Leave both dates blank to include all dates.</p>
+            @if ($search !== '')
+                <input type="hidden" name="search" value="{{ $search }}">
+            @endif
+            @if ($method !== '')
+                <input type="hidden" name="method" value="{{ $method }}">
+            @endif
+            <div class="record-directory-fields">
+                <label for="payment-pdf-date-from">Date from
+                    <input id="payment-pdf-date-from" name="date_from" type="date" value="{{ $dateFrom }}" autofocus>
+                </label>
+                <label for="payment-pdf-date-to">Date to
+                    <input id="payment-pdf-date-to" name="date_to" type="date" value="{{ $dateTo }}">
+                </label>
+            </div>
+            <div class="record-directory-actions">
+                <button class="record-directory-button" type="button" data-cancel-payment-pdf>Cancel</button>
+                <button class="record-directory-button record-directory-primary" type="submit">Download PDF</button>
+            </div>
+        </form>
+    </dialog>
     <x-record-table id="payment-records" heading="Payment records" noun="payment" :records="$payments" :filtered="$filtered"
-        class="admin-wide-table" :columns="['Member', 'Received', 'Membership', 'Amount', 'Method', 'Reference', 'Actions']"
+        class="admin-wide-table" :columns="['Member', 'Received (PHT)', 'Membership', 'Amount', 'Method', 'Reference', 'Actions']"
         :empty="$filtered ? 'No payments match this filter.' : 'No payments have been recorded yet.'">
         <x-slot:filters>
             <form class="record-directory-filters js-loading-form" method="GET" action="{{ route($routePrefix.'payments.index') }}" aria-label="Filter payments" data-payment-filters>
@@ -67,7 +91,7 @@
                     <strong>{{ $payment->membership->member->first_name }} {{ $payment->membership->member->last_name }}</strong>
                     <span>{{ $payment->membership->member->user->email }}</span>
                 </th>
-                <x-record-cell label="Received"><time datetime="{{ $payment->payment_date->toIso8601String() }}">{{ $payment->payment_date->format('M j, Y g:i A') }}</time></x-record-cell>
+                <x-record-cell label="Received (PHT)"><time datetime="{{ $payment->payment_date->toIso8601String() }}">{{ $payment->localPaymentDate()->format('M j, Y g:i A') }}</time></x-record-cell>
                 <x-record-cell label="Membership">{{ $payment->membership->plan_name_snapshot }}</x-record-cell>
                 <x-record-cell label="Amount"><strong class="record-money">&#8369;{{ number_format((float) $payment->amount, 2) }}</strong></x-record-cell>
                 <x-record-cell label="Method">{{ $payment->payment_method }}</x-record-cell>

@@ -4,6 +4,7 @@
             <div>
                 <h2 id="admin-activities-title">Recent activity</h2>
             </div>
+            <a href="{{ route('admin.activity-logs.index') }}">View activity logs</a>
         </div>
         @if ($activities->isEmpty())
             <p class="admin-empty-state">No activities have been recorded yet.</p>
@@ -13,18 +14,13 @@
                     <li>
                         <span class="admin-activity-marker" aria-hidden="true"></span>
                         <div class="admin-activity-content">
-                            <p>{{ $activity->description ?: $activity->action }}</p>
+                            <p>{{ $activity->actionDescription() ?? $activity->actionLabel() }}</p>
                             <span>
-                                {{ $activity->user
-                                    ? trim($activity->user->first_name.' '.$activity->user->last_name)
-                                    : 'System' }}
-                                &middot; {{ $activity->affected_entity }}
-                                @if ($activity->affected_record_id)
-                                    #{{ $activity->affected_record_id }}
-                                @endif
+                                {{ $activity->actorName() }}
+                                &middot; {{ $activity->recordLabel() }}
                             </span>
                         </div>
-                        <time datetime="{{ $activity->created_at->toIso8601String() }}" title="{{ $activity->created_at->format('M j, Y, g:i A') }}">
+                        <time datetime="{{ $activity->created_at->toIso8601String() }}" title="{{ $activity->localDate()->format('M j, Y, g:i A') }} PHT">
                             {{ $activity->created_at->diffForHumans() }}
                         </time>
                     </li>

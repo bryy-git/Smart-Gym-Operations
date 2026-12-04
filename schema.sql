@@ -173,35 +173,6 @@ CREATE TABLE payments (
     CONSTRAINT chk_payment_amount CHECK (amount > 0)
 ) ENGINE=InnoDB;
 
-CREATE TABLE refunds (
-    refund_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    payment_id BIGINT UNSIGNED NOT NULL,
-    requested_by BIGINT UNSIGNED NOT NULL,
-    requested_amount DECIMAL(10,2) NOT NULL,
-    reason TEXT NOT NULL,
-    refund_status ENUM('Pending', 'Approved', 'Rejected') NOT NULL DEFAULT 'Pending',
-    reviewed_by BIGINT UNSIGNED NULL,
-    reviewed_at DATETIME NULL,
-    approved_amount DECIMAL(10,2) NULL,
-    decision_reason TEXT NULL,
-    created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
-    KEY idx_refunds_payment_status (payment_id, refund_status),
-    CONSTRAINT fk_refunds_payment
-      FOREIGN KEY (payment_id) REFERENCES payments(payment_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_refunds_requester
-      FOREIGN KEY (requested_by) REFERENCES users(user_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT fk_refunds_reviewer
-      FOREIGN KEY (reviewed_by) REFERENCES users(user_id)
-      ON UPDATE RESTRICT ON DELETE RESTRICT,
-    CONSTRAINT chk_refund_requested_amount CHECK (requested_amount > 0),
-    CONSTRAINT chk_refund_approved_amount CHECK (
-      (refund_status = 'Approved' AND approved_amount IS NOT NULL AND approved_amount > 0)
-      OR (refund_status <> 'Approved' AND (approved_amount IS NULL OR approved_amount > 0))
-    )
-) ENGINE=InnoDB;
-
 CREATE TABLE attendance (
     attendance_id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     member_id BIGINT UNSIGNED NOT NULL,
@@ -356,12 +327,11 @@ CREATE TABLE gym_closures (
 
 -- Application-level rules that must also be implemented in Laravel:
 -- 1. One open attendance session per member (transaction + row locking).
--- 2. Sum of approved refunds for a payment must never exceed payment amount.
--- 3. Purchase requests require plan_id; other request types follow business rules.
--- 4. Membership activation requires confirmed payment.
--- 5. Member.member_status and linked User.account_status change together in a transaction.
--- 6. Online application expires 30 days after submission.
--- 7. Membership reminders are scheduled 7 and 3 days before expiry with duplicate suppression.
--- 8. Prevent overlapping operating schedule periods for the same day.
--- 9. Enforce role-specific permissions and prevent Staff from approving their own requests.
--- 10. Validate role-specific User names, non-future DOB, and all business transitions in Laravel.
+-- 2. Purchase requests require plan_id; other request types follow business rules.
+-- 3. Membership activation requires confirmed payment.
+-- 4. Member.member_status and linked User.account_status change together in a transaction.
+-- 5. Online application expires 30 days after submission.
+-- 6. Membership reminders are scheduled 7 and 3 days before expiry with duplicate suppression.
+-- 7. Prevent overlapping operating schedule periods for the same day.
+-- 8. Enforce role-specific permissions and prevent Staff from approving their own requests.
+-- 9. Validate role-specific User names, non-future DOB, and all business transitions in Laravel.

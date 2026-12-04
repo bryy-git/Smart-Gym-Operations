@@ -12,9 +12,31 @@ const messages = {
     'RFID-WIFI BUSY': 'The ESP32 is already testing Wi-Fi settings. Wait a moment and try again.',
 };
 
+function checkSerialAccess(feedback) {
+    if (!window.isSecureContext) {
+        const localUrl = new URL(window.location.pathname, window.location.origin);
+        localUrl.hostname = 'localhost';
+        const link = document.createElement('a');
+        link.href = localUrl.href;
+        link.textContent = 'Open RFID setup on localhost';
+        feedback.replaceChildren('This address cannot access USB serial. On the computer running Laravel, ', link, '.');
+        return false;
+    }
+
+    if (!navigator.serial) {
+        feedback.textContent = 'Web Serial is unavailable in this browser. Update your desktop browser or open this page in desktop Chrome.';
+        return false;
+    }
+
+    return true;
+}
+
 export function initializeRfidWifiSetup() {
-    const summary = document.querySelector('[data-rfid-last-network]');
-    if (!summary) return;
+    const panel = document.querySelector('[data-rfid-wifi-setup]');
+    if (!panel) return;
+
+    checkSerialAccess(panel.querySelector('[data-rfid-wifi-status]'));
+    const summary = panel.querySelector('[data-rfid-last-network]');
 
     let savedNetwork;
     try {
@@ -36,10 +58,7 @@ document.addEventListener('click', async (event) => {
     const ssid = panel.querySelector('#rfid-wifi-ssid');
     const password = panel.querySelector('#rfid-wifi-password');
     const feedback = panel.querySelector('[data-rfid-wifi-status]');
-    if (!navigator.serial) {
-        feedback.textContent = 'Open this page in desktop Chrome using localhost or HTTPS.';
-        return;
-    }
+    if (!checkSerialAccess(feedback)) return;
 
     const ssidBytes = encoder.encode(ssid.value);
     if (!ssidBytes.length || ssidBytes.length > 32 || ssidBytes.includes(0)) {
@@ -146,9 +165,13 @@ document.addEventListener('click', async (event) => {
             }
         }
     } catch (error) {
-        feedback.textContent = error.name === 'NotFoundError'
-            ? 'No USB port selected.'
-            : 'Could not access the ESP32. Close the PlatformIO Monitor and try again.';
+        if (error.name === 'NotFoundError') {
+            feedback.textContent = 'No USB port selected.';
+        } else if (error.name === 'SecurityError') {
+            feedback.textContent = 'The browser blocked serial access for this page. Check its Serial ports permission.';
+        } else {
+            feedback.textContent = 'Could not access the ESP32. Close the PlatformIO Monitor and try again.';
+        }
     } finally {
         clearTimeout(timeout);
         clearInterval(probe);

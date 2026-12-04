@@ -9,13 +9,13 @@ use Illuminate\Support\Facades\DB;
 class MemberProfileService
 {
     /**
-     * Persist the user profile and its linked member profile atomically.
+     * Persist the profile atomically and report whether its details changed.
      *
      * @param array<string, mixed> $validated
      */
-    public function update(User $user, ?Member $member, array $validated): void
+    public function update(User $user, ?Member $member, array $validated): bool
     {
-        DB::transaction(function () use ($user, $member, $validated): void {
+        return DB::transaction(function () use ($user, $member, $validated): bool {
             $lockedUser = User::query()
                 ->whereKey($user->user_id)
                 ->lockForUpdate()
@@ -25,9 +25,10 @@ class MemberProfileService
             $lockedUser->last_name = $validated['last_name'];
             $lockedUser->email = trim($validated['email']);
             $lockedUser->save();
+            $userChanged = $lockedUser->wasChanged(['first_name', 'last_name', 'email']);
 
             if ($member === null) {
-                return;
+                return $userChanged;
             }
 
             $lockedMember = Member::query()
@@ -41,6 +42,8 @@ class MemberProfileService
             $lockedMember->phone = $validated['phone'];
             $lockedMember->date_of_birth = $validated['date_of_birth'] ?? null;
             $lockedMember->save();
+
+            return $userChanged || $lockedMember->wasChanged(['first_name', 'last_name', 'phone', 'date_of_birth']);
         });
     }
 

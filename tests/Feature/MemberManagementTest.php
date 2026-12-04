@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
@@ -28,8 +29,11 @@ class MemberManagementTest extends BaseTestCase
             $table->string('password');
             $table->string('role', 20);
             $table->string('account_status', 20);
+            $table->string('rfid_uid', 20)->nullable()->unique();
             $table->timestamps();
         });
+
+        $this->createActivityLogsTable();
 
         Schema::create('members', function (Blueprint $table): void {
             $table->bigIncrements('member_id');
@@ -105,16 +109,66 @@ class MemberManagementTest extends BaseTestCase
         $this->assertNull($first->fresh()->rfid_uid);
     }
 
-    public function test_guests_are_redirected_and_member_routes_have_no_delete_endpoint(): void
+    public function test_guests_are_redirected_and_only_admins_can_access_member_deletion(): void
     {
         $this->get('/admin/members')->assertRedirect('/login');
         $this->get('/staff/members')->assertRedirect('/login');
 
-        foreach (app('router')->getRoutes() as $route) {
-            if (str_contains($route->uri(), 'members')) {
-                $this->assertNotContains('DELETE', $route->methods());
-            }
+        $staff = $this->makeUser('Staff', 'staff@example.test');
+        $member = $this->makeMember($staff, 'First', 'Member', 'first@example.test');
+        $confirmation = route('admin.members.delete.confirm', $member);
+        $delete = route('admin.members.destroy', $member);
+
+        $this->get($confirmation)->assertRedirect('/login');
+        $this->delete($delete)->assertRedirect('/login');
+        $this->actingAs($staff)->get($confirmation)->assertForbidden();
+        $this->delete($delete, ['confirm_member_deletion' => '1'])->assertForbidden();
+        $this->get(route('staff.members.show', $member))->assertOk()->assertDontSee('Delete member');
+    }
+
+    public function test_admin_must_confirm_before_permanently_deleting_a_member_and_related_records(): void
+    {
+        $admin = $this->makeUser('Admin', 'admin@example.test');
+        $member = $this->makeMember($admin, 'First', 'Member', 'first@example.test');
+        $other = $this->makeMember($admin, 'Other', 'Member', 'other@example.test');
+        $confirmation = route('admin.members.delete.confirm', $member);
+        $delete = route('admin.members.destroy', $member);
+
+        $this->actingAs($admin)->get(route('admin.members.index'))->assertSee($confirmation);
+        $this->get(route('admin.members.show', $member))->assertSee($confirmation);
+
+        $this->createMemberDeletionTables();
+        $relatedRows = $this->createMemberDeletionRecords($member);
+        $otherRows = $this->createMemberDeletionRecords($other);
+
+        $this->get($confirmation)->assertOk()
+            ->assertSee('Permanently delete member?')
+            ->assertSee($member->user->email)
+            ->assertSee('Cancel');
+        $this->from($confirmation)->delete($delete)
+            ->assertRedirect($confirmation)
+            ->assertSessionHasErrors('confirm_member_deletion');
+        $this->assertModelExists($member);
+        $this->assertModelExists($member->user);
+
+        $this->delete($delete, ['confirm_member_deletion' => '1'])
+            ->assertRedirect(route('admin.members.index'))
+            ->assertSessionHas('success');
+
+        $this->assertModelMissing($member);
+        $this->assertModelMissing($member->user);
+        $this->assertModelExists($other);
+        $this->assertModelExists($other->user);
+        foreach ($relatedRows as $table => $row) {
+            $this->assertDatabaseMissing($table, $row);
+            $this->assertDatabaseHas($table, $otherRows[$table]);
         }
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $admin->getKey(),
+            'action' => 'Member permanently deleted',
+            'affected_record_id' => $member->getKey(),
+        ]);
+        $this->get($confirmation)->assertNotFound();
     }
 
     public function test_member_list_searches_case_insensitively_filters_and_preserves_pagination_query(): void
@@ -467,6 +521,56 @@ class MemberManagementTest extends BaseTestCase
 
         $this->assertSame('Active', $member->fresh()->member_status);
         $this->assertSame('Active', $member->user->fresh()->account_status);
+    }
+
+    private function createMemberDeletionTables(): void
+    {
+        foreach ([
+            ['attendance', 'attendance_id', 'members', 'member_id', false],
+            ['attendance_corrections', 'correction_id', 'attendance', 'attendance_id', false],
+            ['payments', 'payment_id', 'memberships', 'membership_id', false],
+            ['membership_requests', 'request_id', 'members', 'member_id', false],
+            ['concerns', 'id', 'members', 'member_id', false],
+            ['concern_replies', 'id', 'concerns', 'concern_id', true],
+            ['notifications', 'notification_id', 'users', 'user_id', false],
+            ['notification_deliveries', 'delivery_id', 'notifications', 'notification_id', true],
+        ] as [$tableName, $primaryKey, $parentTable, $foreignKey, $cascade]) {
+            Schema::create($tableName, function (Blueprint $table) use ($primaryKey, $parentTable, $foreignKey, $cascade): void {
+                $table->bigIncrements($primaryKey);
+                $table->foreignId($foreignKey)
+                    ->constrained($parentTable, $parentTable === 'concerns' ? 'id' : $foreignKey)
+                    ->onDelete($cascade ? 'cascade' : 'restrict');
+                if ($table->getTable() === 'membership_requests') {
+                    $table->foreignId('membership_id')->constrained('memberships', 'membership_id')->restrictOnDelete();
+                }
+            });
+        }
+    }
+
+    private function createMemberDeletionRecords(Member $member): array
+    {
+        $membership = DB::table('memberships')->insertGetId(['member_id' => $member->getKey()]);
+        $attendance = DB::table('attendance')->insertGetId(['member_id' => $member->getKey()]);
+        $notification = DB::table('notifications')->insertGetId(['user_id' => $member->user_id]);
+        $concern = DB::table('concerns')->insertGetId(['member_id' => $member->getKey()]);
+
+        $rows = [
+            'payments' => ['membership_id' => $membership],
+            'membership_requests' => ['member_id' => $member->getKey(), 'membership_id' => $membership],
+            'attendance_corrections' => ['attendance_id' => $attendance],
+            'notification_deliveries' => ['notification_id' => $notification],
+            'concern_replies' => ['concern_id' => $concern],
+        ];
+        foreach ($rows as $table => $row) {
+            DB::table($table)->insert($row);
+        }
+
+        return $rows + [
+            'memberships' => ['membership_id' => $membership],
+            'attendance' => ['attendance_id' => $attendance],
+            'notifications' => ['notification_id' => $notification],
+            'concerns' => ['id' => $concern],
+        ];
     }
 
     private function makeUser(string $role, string $email, string $status = 'Active'): User

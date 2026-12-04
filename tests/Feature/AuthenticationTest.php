@@ -36,6 +36,8 @@ class AuthenticationTest extends TestCase
             $table->timestamps();
         });
 
+        $this->createActivityLogsTable();
+
         Schema::create('members', function (Blueprint $table): void {
             $table->bigIncrements('member_id');
             $table->unsignedBigInteger('user_id')->unique();
@@ -201,6 +203,7 @@ class AuthenticationTest extends TestCase
         $this->assertSame('Member', $memberUser->role);
         $this->assertSame('Active', $memberUser->account_status);
         $this->assertDatabaseCount('users', 1);
+        $this->get(route('member.activity-logs.index'))->assertOk()->assertSeeText('Profile updated');
     }
 
     public function test_password_change_requires_current_password_and_hashes_new_password(): void

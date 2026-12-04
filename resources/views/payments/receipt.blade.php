@@ -178,7 +178,7 @@
                         </div>
                         <div>
                             <dt>Payment Date</dt>
-                            <dd><time datetime="{{ $payment->payment_date->toIso8601String() }}">{{ $payment->payment_date->format('M j, Y g:i A') }}</time></dd>
+                            <dd><time datetime="{{ $payment->payment_date->toIso8601String() }}">{{ $payment->localPaymentDate()->format('M j, Y g:i A') }} PHT</time></dd>
                         </div>
                         <div>
                             <dt>Reference Number</dt><dd>{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</dd>

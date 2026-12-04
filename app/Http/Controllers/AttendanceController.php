@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\Member;
 use App\Models\SystemSetting;
@@ -13,12 +14,13 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AttendanceController extends Controller
 {
-    public function index(Request $request, AttendanceService $attendanceService): View|Response
+    public function index(Request $request, AttendanceService $attendanceService): View|Response|JsonResponse
     {
         $validated = $request->validate([
             'search' => ['nullable', 'string', 'max:190'],
@@ -28,6 +30,14 @@ class AttendanceController extends Controller
             'source' => ['nullable', Rule::in(['Staff-assisted', 'Member self-service', 'RFID'])],
         ]);
         $routePrefix = $this->routePrefix($request);
+        $refresh = $request->headers->has('X-Attendance-Revision');
+        $recordsOnly = ! $refresh && $request->header('X-Attendance-Records') === '1';
+        $now = now();
+        $revision = $recordsOnly ? null : $attendanceService->liveRevision($now);
+
+        if ($refresh && $request->header('X-Attendance-Revision') === $revision) {
+            return response()->noContent(204, ['Cache-Control' => 'private, no-store']);
+        }
 
         $attendances = Attendance::query()
             ->with(['member.user'])
@@ -70,24 +80,35 @@ class AttendanceController extends Controller
             ->paginate(15)
             ->appends($request->query());
 
-        if ($request->header('X-Attendance-Records') === '1') {
-            return response()->view('attendance.records', [
-                'routePrefix' => $routePrefix,
-                'attendances' => $attendances,
-                'hasFilters' => count(array_filter($validated)) > 0,
-            ])->header('Cache-Control', 'no-store');
+        $records = [
+            'routePrefix' => $routePrefix,
+            'attendances' => $attendances,
+            'hasFilters' => count(array_filter($validated)) > 0,
+        ];
+
+        if ($recordsOnly) {
+            return response()->view('attendance.records', $records)->header('Cache-Control', 'no-store');
+        }
+
+        $occupancy = $attendanceService->occupancy($now);
+
+        if ($refresh) {
+            return response()->json([
+                'revision' => $revision,
+                'occupancy' => $occupancy,
+                'records' => view('attendance.records', $records)->render(),
+            ])->header('Cache-Control', 'private, no-store');
         }
 
         $maximumCapacity = SystemSetting::query()
             ->where('setting_key', AttendanceService::MAXIMUM_CAPACITY_SETTING)
             ->value('setting_value');
 
-        return view('attendance.index', [
-            'routePrefix' => $routePrefix,
-            'attendances' => $attendances,
+        return view('attendance.index', $records + [
             'filters' => $validated,
-            'occupancy' => $attendanceService->occupancy(),
+            'occupancy' => $occupancy,
             'maximumCapacity' => $maximumCapacity,
+            'revision' => $revision,
         ]);
     }
 
@@ -121,7 +142,10 @@ class AttendanceController extends Controller
             'member_id' => ['required', 'integer', Rule::exists('members', 'member_id')],
         ]);
         $member = Member::query()->findOrFail($validated['member_id']);
-        $attendanceService->checkIn($member, 'Staff-assisted');
+        DB::transaction(function () use ($request, $member, $attendanceService): void {
+            $attendance = $attendanceService->checkIn($member, 'Staff-assisted');
+            ActivityLog::record($request, 'Member checked in', 'Attendance', $attendance);
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'attendance.index')
@@ -133,7 +157,10 @@ class AttendanceController extends Controller
         Attendance $attendance,
         AttendanceService $attendanceService,
     ): RedirectResponse {
-        $attendanceService->checkOut($attendance);
+        DB::transaction(function () use ($request, $attendance, $attendanceService): void {
+            $checkedOut = $attendanceService->checkOut($attendance);
+            ActivityLog::record($request, 'Member checked out', 'Attendance', $checkedOut);
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'attendance.index')
@@ -176,7 +203,10 @@ class AttendanceController extends Controller
         $member = Member::query()
             ->where('user_id', $request->user()->user_id)
             ->firstOrFail();
-        $attendanceService->checkIn($member, 'Member self-service');
+        DB::transaction(function () use ($request, $member, $attendanceService): void {
+            $attendance = $attendanceService->checkIn($member, 'Member self-service');
+            ActivityLog::record($request, 'Checked in', 'Attendance', $attendance);
+        });
 
         return redirect()
             ->route('member.attendance.index')
@@ -192,7 +222,10 @@ class AttendanceController extends Controller
             ->where('user_id', $request->user()->user_id)
             ->value('member_id');
         abort_if($memberId === null || (int) $attendance->member_id !== (int) $memberId, 404);
-        $attendanceService->checkOut($attendance);
+        DB::transaction(function () use ($request, $attendance, $attendanceService): void {
+            $checkedOut = $attendanceService->checkOut($attendance);
+            ActivityLog::record($request, 'Checked out', 'Attendance', $checkedOut);
+        });
 
         return redirect()
             ->route('member.attendance.index')
@@ -217,10 +250,10 @@ class AttendanceController extends Controller
         $validated = $request->validate([
             'maximum_capacity' => ['required', 'integer', 'min:1', 'max:1000000'],
         ]);
-        $attendanceService->setMaximumCapacity(
-            (int) $validated['maximum_capacity'],
-            $request->user(),
-        );
+        DB::transaction(function () use ($request, $validated, $attendanceService): void {
+            $attendanceService->setMaximumCapacity((int) $validated['maximum_capacity'], $request->user());
+            ActivityLog::record($request, 'Maximum capacity updated', 'Attendance settings');
+        });
 
         return redirect()
             ->route('admin.attendance.index')
@@ -257,13 +290,16 @@ class AttendanceController extends Controller
             ]);
         }
 
-        $attendanceService->correct(
-            $attendance,
-            $request->user(),
-            $checkIn,
-            $checkOut,
-            $validated['correction_reason'],
-        );
+        DB::transaction(function () use ($request, $attendance, $attendanceService, $checkIn, $checkOut, $validated): void {
+            $corrected = $attendanceService->correct(
+                $attendance,
+                $request->user(),
+                $checkIn,
+                $checkOut,
+                $validated['correction_reason'],
+            );
+            ActivityLog::record($request, 'Attendance corrected', 'Attendance', $corrected);
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'attendance.index')

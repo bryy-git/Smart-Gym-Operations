@@ -1,8 +1,11 @@
 @import "bootstrap/dist/css/bootstrap.min.css";
 @import "./admin-overview.css";
 @import "./record-directory.css";
+@import "./team-access.css";
 @import "./member-dashboard.css";
 @import "./gym-hours.css";
+@import "./concerns.css";
+@import "./gym-occupancy.css";
 @import "./portal-light.css";
 
 /* SmartGym UI refresh — shared visual system */
@@ -3949,3 +3952,70 @@ html, body { max-width:100%; overflow-x:hidden; }
 .operations-area .sidebar-gym-status strong { display:flex; align-items:center; gap:.4rem; color:#f5f5f7; font-size:.76rem; }
 .operations-area .sidebar-gym-status strong i { width:.45rem; height:.45rem; border-radius:50%; background:#74d6a1; box-shadow:0 0 0 .2rem rgb(116 214 161 / 14%); }
 .operations-area .sidebar-gym-status small { color:#b6b7bc; font-size:.64rem; line-height:1.35; }
+
+.member-delete-card {
+    --member-delete-accent: #fecaca;
+    --member-delete-background: #3b2328;
+    --member-delete-border: #9d5862;
+    max-width: 35rem;
+    margin-inline: auto;
+    padding: clamp(1rem, 4vw, 2rem);
+}
+.operations-area .record-directory .record-directory-row-actions .member-delete-link {
+    color: #fecaca;
+}
+.member-delete-heading {
+    display: flex;
+    align-items: start;
+    gap: .85rem;
+    margin-bottom: 1.25rem;
+}
+.member-delete-heading h1 {
+    margin: 0 0 .25rem;
+    font-size: clamp(1.25rem, 4vw, 1.65rem);
+}
+.member-delete-heading p { margin: 0; }
+.member-delete-icon {
+    display: grid;
+    flex: 0 0 2.75rem;
+    height: 2.75rem;
+    place-items: center;
+    border: 1px solid var(--member-delete-border);
+    border-radius: .75rem;
+    background: var(--member-delete-background);
+    color: var(--member-delete-accent);
+}
+.member-delete-icon svg { width: 1.35rem; height: 1.35rem; }
+.member-delete-identity {
+    display: grid;
+    gap: .2rem;
+    margin-bottom: .85rem;
+    border: 1px solid var(--admin-border, #3e3e47);
+    border-radius: .75rem;
+    background: var(--admin-elevated, #292930);
+    padding: .75rem 1rem;
+    overflow-wrap: anywhere;
+}
+.member-delete-identity span { color: var(--admin-muted, #b6b7bc); }
+.operations-area .member-delete-card .member-delete-warning {
+    border-color: var(--member-delete-border);
+    background: var(--member-delete-background);
+    color: var(--member-delete-accent);
+}
+.member-delete-acknowledgment {
+    display: flex;
+    align-items: start;
+    gap: .65rem;
+    font-weight: 500;
+}
+.member-delete-acknowledgment input { flex: none; margin-top: .2em; }
+.member-delete-actions { justify-content: flex-end; margin-top: 1.25rem; }
+[data-theme="light"] .member-delete-card {
+    --member-delete-accent: #791f2a;
+    --member-delete-background: #fff1f2;
+    --member-delete-border: #b56f78;
+}
+[data-theme="light"] .operations-area .record-directory .record-directory-row-actions .member-delete-link { color: #791f2a; }
+@media (max-width: 480px) {
+    .member-delete-actions > .button { width: 100%; }
+}

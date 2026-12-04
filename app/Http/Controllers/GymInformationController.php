@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\SystemSetting;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class GymInformationController extends Controller
@@ -24,9 +26,12 @@ class GymInformationController extends Controller
             'gym_email' => ['required', 'email', 'max:190'],
             'gym_maps_url' => ['required', 'url', 'max:1000'],
         ]);
-        foreach ($data as $key => $value) {
-            SystemSetting::query()->updateOrCreate(['setting_key' => $key], ['setting_value' => trim($value), 'updated_by' => $request->user()->user_id, 'updated_at' => now()]);
-        }
+        DB::transaction(function () use ($request, $data): void {
+            foreach ($data as $key => $value) {
+                SystemSetting::query()->updateOrCreate(['setting_key' => $key], ['setting_value' => trim($value), 'updated_by' => $request->user()->user_id, 'updated_at' => now()]);
+            }
+            ActivityLog::record($request, 'Gym information updated', 'Gym settings');
+        });
         return back()->with('status', 'Gym information updated successfully.');
     }
 }

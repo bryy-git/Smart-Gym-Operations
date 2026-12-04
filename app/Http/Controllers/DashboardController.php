@@ -9,7 +9,6 @@ use App\Models\Membership;
 use App\Models\MembershipRequest;
 use App\Models\Notification;
 use App\Models\Payment;
-use App\Models\Refund;
 use App\Services\AttendanceService;
 use App\Services\ClosureAnnouncementService;
 use App\Services\DashboardMetricsService;
@@ -27,15 +26,10 @@ class DashboardController extends Controller
         $today = today();
         $now = now();
         $overview = $this->operationsDashboardData($request, $metrics, $today, $now);
-        $pendingRefundCount = Refund::query()->where('refund_status', 'Pending')->count();
-        $approvedRefunds = Refund::query()
-            ->where('refund_status', 'Approved')
-            ->whereBetween('reviewed_at', [$now->copy()->startOfMonth(), $now])
-            ->sum('approved_amount');
 
         return view('dashboards.admin', $overview + [
-            'pendingRefundCount' => $pendingRefundCount,
             'activities' => ActivityLog::query()
+                ->where('member_visible', false)
                 ->with('user')
                 ->orderByDesc('created_at')
                 ->orderByDesc('activity_id')
@@ -45,8 +39,6 @@ class DashboardController extends Controller
                 ->where('user_id', request()->user()->user_id)
                 ->where('is_read', false)
                 ->count(),
-            'approvedRefunds' => $approvedRefunds,
-            'netRevenue' => round((float) $overview['grossRevenue'] - (float) $approvedRefunds, 2),
         ]);
     }
 
@@ -210,7 +202,9 @@ class DashboardController extends Controller
         $member = Member::query()->where('user_id', $request->user()->user_id)->first();
         $now = now();
         $today = $now->copy()->startOfDay();
-        $attendanceYear = max($today->year - 5, min($today->year, $request->integer('attendance_year', $today->year)));
+        $localDayStart = $now->copy()->setTimezone(Attendance::DISPLAY_TIMEZONE)->startOfDay();
+        $currentAttendanceYear = $localDayStart->year;
+        $attendanceYear = max($currentAttendanceYear - 5, min($currentAttendanceYear, $request->integer('attendance_year', $currentAttendanceYear)));
 
         $membership = null;
         $coverageEnd = null;
@@ -234,17 +228,16 @@ class DashboardController extends Controller
 
             $attendance = $member->attendances()->where('check_in_at', '<=', $now);
             $recentAttendance = (clone $attendance)->orderByDesc('check_in_at')->orderByDesc('attendance_id')->limit(3)->get();
-            $attendanceCount = $attendance->where('check_in_at', '>=', $today->copy()->subDays(29))->count();
+            $attendanceCount = $attendance->where('check_in_at', '>=', $localDayStart->copy()->subDays(29)->setTimezone($now->timezone))->count();
             $calendar = $this->memberAttendanceCalendar($member, $attendanceYear, $now);
-            $localDayStart = $now->copy()->setTimezone('Asia/Manila')->startOfDay()->setTimezone($now->timezone);
-            $closuresTodayAndLater = $closureAnnouncementService->relevant($localDayStart)->get();
+            $closuresTodayAndLater = $closureAnnouncementService->relevant($localDayStart->copy()->setTimezone($now->timezone))->get();
             $hoursToday = $gymHours->today($now, $closuresTodayAndLater);
             $closures = $closuresTodayAndLater->filter(fn ($closure): bool => $closure->end_datetime->gt($now))->take(5);
         }
 
         return view('dashboards.member', [
             'member' => $member,
-            'today' => $today,
+            'today' => $localDayStart,
             'membership' => $membership,
             'coverageEnd' => $coverageEnd,
             'gymHours' => $hoursToday,
@@ -252,6 +245,7 @@ class DashboardController extends Controller
             'currentOccupancy' => $attendanceService->currentOccupancy(),
             'recentAttendance' => $recentAttendance,
             'attendanceYear' => $attendanceYear,
+            'currentAttendanceYear' => $currentAttendanceYear,
             'calendar' => $calendar,
             'relevantClosures' => $closures,
         ]);
@@ -259,35 +253,55 @@ class DashboardController extends Controller
 
     private function memberAttendanceCalendar(Member $member, int $year, Carbon $now): array
     {
-        $yearStart = Carbon::create($year, 1, 1)->startOfDay();
+        $yearStart = Carbon::create($year, 1, 1, 0, 0, 0, Attendance::DISPLAY_TIMEZONE);
         $nextYear = $yearStart->copy()->addYear();
         $calendarStart = $yearStart->copy()->startOfWeek(Carbon::MONDAY);
         $calendarEnd = $nextYear->copy()->subDay()->endOfWeek(Carbon::SUNDAY)->startOfDay();
         $dayCount = (int) $calendarStart->diffInDays($calendarEnd) + 1;
-        $checkIns = $member->attendances()
-            ->selectRaw('DATE(check_in_at) as attendance_day, COUNT(*) as total')
-            ->where('check_in_at', '>=', $yearStart)
-            ->where('check_in_at', '<', $nextYear)
-            ->where('check_in_at', '<=', $now)
-            ->groupByRaw('DATE(check_in_at)')
-            ->pluck('total', 'attendance_day');
+        $sessions = $member->attendances()
+            ->where('check_in_at', '<', $nextYear->copy()->setTimezone($now->timezone))
+            ->where('check_out_at', '>', $yearStart->copy()->setTimezone($now->timezone))
+            ->where('check_out_at', '<=', $now)
+            ->orderBy('check_in_at')
+            ->get(['check_in_at', 'check_out_at']);
+
+        $secondsByDay = [];
+        $countedThrough = $yearStart;
+        foreach ($sessions as $session) {
+            // Count overlapping records only once, including sessions that began before this year.
+            $start = $session->check_in_at->setTimezone(Attendance::DISPLAY_TIMEZONE)->max($countedThrough);
+            $end = $session->check_out_at->setTimezone(Attendance::DISPLAY_TIMEZONE)->min($nextYear);
+
+            while ($start->lt($end)) {
+                $date = $start->toDateString();
+                $segmentEnd = $start->copy()->startOfDay()->addDay()->min($end);
+                $secondsByDay[$date] = ($secondsByDay[$date] ?? 0) + ($segmentEnd->timestamp - $start->timestamp);
+                $countedThrough = $start = $segmentEnd;
+            }
+        }
 
         $days = [];
         for ($offset = 0; $offset < $dayCount; $offset++) {
             $date = $calendarStart->copy()->addDays($offset);
             $days[] = [
                 'date' => $date,
-                'count' => (int) $checkIns->get($date->toDateString(), 0),
+                'seconds' => $secondsByDay[$date->toDateString()] ?? 0,
                 'outside' => $date->year !== $year,
             ];
         }
 
         $months = [];
         for ($month = 1; $month <= 12; $month++) {
-            $date = Carbon::create($year, $month, 1)->startOfDay();
+            $date = $yearStart->copy()->month($month);
             $months[] = ['label' => $date->format('M'), 'week' => intdiv((int) $calendarStart->diffInDays($date), 7) + 1];
         }
 
-        return ['days' => $days, 'months' => $months, 'weekCount' => intdiv($dayCount, 7), 'hasVisits' => $checkIns->isNotEmpty()];
+        return [
+            'days' => $days,
+            'months' => $months,
+            'weekCount' => intdiv($dayCount, 7),
+            'activeDays' => count($secondsByDay),
+            'totalSeconds' => array_sum($secondsByDay),
+        ];
     }
 }

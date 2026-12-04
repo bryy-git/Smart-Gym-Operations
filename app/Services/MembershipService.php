@@ -63,9 +63,9 @@ class MembershipService
             $lockedRequest->save();
         });
     }
-    public function createPurchaseRequest(Member $member, MembershipPlan $plan, User $actor, ?string $reason): void
+    public function createPurchaseRequest(Member $member, MembershipPlan $plan, User $actor, ?string $reason): MembershipRequest
     {
-        DB::transaction(function () use ($member, $plan, $actor, $reason): void {
+        return DB::transaction(function () use ($member, $plan, $actor, $reason): MembershipRequest {
             $lockedMember = Member::query()->whereKey($member->member_id)->lockForUpdate()->firstOrFail();
             if ($lockedMember->member_status !== 'Active') {
                 throw ValidationException::withMessages(['member_id' => 'Only active members can submit membership requests.']);
@@ -80,7 +80,7 @@ class MembershipService
             if ($lockedMember->membershipRequests()->where('request_type', 'Purchase')->where('request_status', 'Pending')->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['plan_id' => 'A purchase request is already pending for this member.']);
             }
-            $lockedMember->membershipRequests()->create([
+            return $lockedMember->membershipRequests()->create([
                 'membership_id' => null,
                 'plan_id' => $lockedPlan->plan_id,
                 'requested_by' => $actor->user_id,
@@ -92,9 +92,9 @@ class MembershipService
         });
     }
 
-    public function createRenewalRequest(Member $member, Membership $membership, MembershipPlan $plan, User $actor, ?string $reason): void
+    public function createRenewalRequest(Member $member, Membership $membership, MembershipPlan $plan, User $actor, ?string $reason): MembershipRequest
     {
-        DB::transaction(function () use ($member, $membership, $plan, $actor, $reason): void {
+        return DB::transaction(function () use ($member, $membership, $plan, $actor, $reason): MembershipRequest {
             $lockedMember = Member::query()->whereKey($member->member_id)->lockForUpdate()->firstOrFail();
             if ($lockedMember->member_status !== 'Active') {
                 throw ValidationException::withMessages(['member_id' => 'Only active members can submit membership requests.']);
@@ -113,7 +113,7 @@ class MembershipService
             if ($renewal->requests()->where('request_type', 'Renewal')->whereIn('request_status', ['Pending', 'Approved'])->lockForUpdate()->exists()) {
                 throw ValidationException::withMessages(['membership_id' => 'A renewal request is already pending or approved for this membership.']);
             }
-            $lockedMember->membershipRequests()->create([
+            return $lockedMember->membershipRequests()->create([
                 'membership_id' => $renewal->membership_id,
                 'plan_id' => $lockedPlan->plan_id,
                 'requested_by' => $actor->user_id,

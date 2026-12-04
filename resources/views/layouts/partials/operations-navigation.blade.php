@@ -12,10 +12,11 @@
         </div>
     </details>
 
-    <details class="sidebar-group" data-sidebar-group @if (request()->routeIs(strtolower($audience).'.attendance.*', strtolower($audience).'.operating-schedules.*') || ($audience === 'Admin' && request()->routeIs('admin.gym-closures.*'))) open @endif>
+    <details class="sidebar-group" data-sidebar-group @if (request()->routeIs(strtolower($audience).'.attendance.*', strtolower($audience).'.gym-occupancy.*', strtolower($audience).'.operating-schedules.*') || ($audience === 'Admin' && request()->routeIs('admin.gym-closures.*'))) open @endif>
         <summary><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3 4 13l7 1 1 7 10-10-7-1z"/></svg><span>Gym operations</span></summary>
         <div class="sidebar-group-links">
             <a href="{{ route(strtolower($audience).'.attendance.index') }}" @if (request()->routeIs(strtolower($audience).'.attendance.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M8 9h8M8 13l2 2 4-4"/></svg><span>Attendance</span></a>
+            <a href="{{ route(strtolower($audience).'.gym-occupancy.index') }}" @if (request()->routeIs(strtolower($audience).'.gym-occupancy.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M9 16v-4m5 4V7m5 9v-6"/></svg><span>Gym Occupancy</span></a>
             <a href="{{ route(strtolower($audience).'.operating-schedules.index') }}" @if (request()->routeIs(strtolower($audience).'.operating-schedules.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>Operating schedule</span></a>
         @if ($audience === 'Admin')
             <a href="{{ route('admin.gym-closures.index') }}" @if (request()->routeIs('admin.gym-closures.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h5"/></svg><span>Gym closures</span></a>
@@ -23,14 +24,15 @@
         </div>
     </details>
 
-    <details class="sidebar-group" data-sidebar-group @if (request()->routeIs(strtolower($audience).'.payments.*', strtolower($audience).'.refunds.*', strtolower($audience).'.notifications.*')) open @endif>
+    <details class="sidebar-group" data-sidebar-group @if (request()->routeIs(strtolower($audience).'.payments.*', strtolower($audience).'.notifications.*')) open @endif>
         <summary><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16v13H4zM7 7V5h10v2M4 11h16"/></svg><span>Finance & updates</span></summary>
         <div class="sidebar-group-links">
             <a href="{{ route(strtolower($audience).'.payments.index') }}" @if (request()->routeIs(strtolower($audience).'.payments.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></svg><span>Payments</span></a>
-            <a href="{{ route(strtolower($audience).'.refunds.index') }}" @if (request()->routeIs(strtolower($audience).'.refunds.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0 1 4"/><path d="M20 5v6h-6"/><path d="M8 12h8"/></svg><span>Refunds</span></a>
             <a href="{{ route(strtolower($audience).'.notifications.index') }}" @if (request()->routeIs(strtolower($audience).'.notifications.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>Notifications</span></a>
         </div>
     </details>
+
+    <a href="{{ route(strtolower($audience).'.concerns.index') }}" @if (request()->routeIs(strtolower($audience).'.concerns.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4V5zM8 9h8M8 12h5"/></svg><span>Concerns</span></a>
 
     <div class="sidebar-bottom-actions">
         @if ($audience === 'Admin')

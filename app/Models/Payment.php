@@ -4,10 +4,12 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
 class Payment extends Model
 {
+    public const DISPLAY_TIMEZONE = 'Asia/Manila';
+
     public $timestamps = false;
 
     protected $table = 'payments';
@@ -32,6 +34,11 @@ class Payment extends Model
         ];
     }
 
+    public function localPaymentDate(): Carbon
+    {
+        return $this->payment_date->setTimezone(self::DISPLAY_TIMEZONE);
+    }
+
     public function membership(): BelongsTo
     {
         return $this->belongsTo(Membership::class, 'membership_id', 'membership_id');
@@ -40,10 +47,5 @@ class Payment extends Model
     public function receiver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'received_by', 'user_id');
-    }
-
-    public function refunds(): HasMany
-    {
-        return $this->hasMany(Refund::class, 'payment_id', 'payment_id');
     }
 }

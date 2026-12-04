@@ -1,0 +1,50 @@
+:is(.member-area, .operations-area) .concern-page :is(h1, h2, h3, .concern-message) { color: var(--directory-text); }
+.concern-detail #concern-experience { scroll-margin-top: 5rem; }
+.concern-list-subject { display: grid; gap: .25rem; }
+.record-directory :is(.concern-list-subject, .concern-metadata) a {
+    color: var(--directory-text);
+    text-decoration: underline;
+    text-underline-offset: .2em;
+    overflow-wrap: anywhere;
+}
+.concern-form { display: grid; gap: .85rem; }
+.concern-form .record-directory-fields :is(input, select, textarea), .concern-filters select {
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: .5rem .65rem;
+    border: 1px solid var(--directory-border);
+    border-radius: .5rem;
+    background: var(--directory-control);
+    color: var(--directory-text);
+}
+.concern-form textarea { resize: vertical; }
+.concern-message { white-space: pre-wrap; overflow-wrap: anywhere; }
+.concern-detail .record-directory-heading h1 { overflow-wrap: anywhere; }
+.concern-detail-layout { display: grid; gap: 1rem; align-items: start; }
+.concern-detail-sidebar { display: grid; gap: 1rem; min-width: 0; }
+.concern-metadata { display: grid; gap: .55rem; }
+.concern-metadata div { display: flex; flex-wrap: wrap; gap: .35rem .75rem; justify-content: space-between; align-items: baseline; }
+.concern-metadata dt { color: var(--directory-muted); font-size: .85rem; font-weight: 500; }
+.concern-rating { display: grid; gap: .5rem; margin: 0; }
+.concern-rating legend { float: none; margin: 0; font-size: .875rem; }
+.concern-rating-options { display: flex; flex-wrap: wrap; gap: .35rem; }
+.concern-rating-options label {
+    display: inline-flex;
+    align-items: center;
+    gap: .3rem;
+    min-height: 2.75rem;
+    margin: 0;
+    padding: .35rem .5rem;
+    border: 1px solid var(--directory-border);
+    border-radius: .5rem;
+    background: var(--directory-control);
+    color: var(--directory-text);
+    font-size: .85rem;
+    cursor: pointer;
+}
+.concern-rating-options label:has(input:checked) { border-color: var(--directory-text); }
+.concern-rating-options input { margin: 0; accent-color: var(--directory-text); }
+
+@media (min-width: 1080px) {
+    .concern-detail-layout { grid-template-columns: minmax(0, 1.5fr) minmax(19rem, 1fr); }
+}

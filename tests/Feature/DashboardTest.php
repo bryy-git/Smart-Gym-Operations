@@ -7,7 +7,6 @@ use App\Models\Member;
 use App\Models\Membership;
 use App\Models\MembershipRequest;
 use App\Models\Payment;
-use App\Models\Refund;
 use App\Models\User;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Carbon;
@@ -21,15 +20,16 @@ class DashboardTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['cache.occupancy_store' => 'array']);
 
         foreach ([
             'notifications',
             'attendance',
+            'system_settings',
             'activity_logs',
             'online_applications',
             'gym_closures',
             'operating_schedules',
-            'refunds',
             'payments',
             'membership_requests',
             'memberships',
@@ -61,6 +61,11 @@ class DashboardTest extends TestCase
             $table->timestamp('updated_at')->nullable();
         });
 
+        Schema::create('system_settings', function (Blueprint $table): void {
+            $table->string('setting_key')->primary();
+            $table->string('setting_value')->nullable();
+        });
+
         Schema::create('gym_closures', function (Blueprint $table): void {
             $table->bigIncrements('closure_id');
             $table->string('title', 180);
@@ -88,18 +93,7 @@ class DashboardTest extends TestCase
             $table->dateTime('expires_at');
         });
 
-        Schema::create('activity_logs', function (Blueprint $table): void {
-            $table->bigIncrements('activity_id');
-            $table->unsignedBigInteger('user_id')->nullable();
-            $table->string('action', 120);
-            $table->string('affected_entity', 100);
-            $table->unsignedBigInteger('affected_record_id')->nullable();
-            $table->longText('old_values')->nullable();
-            $table->longText('new_values')->nullable();
-            $table->text('description')->nullable();
-            $table->string('ip_address', 45)->nullable();
-            $table->dateTime('created_at');
-        });
+        $this->createActivityLogsTable();
 
         Schema::create('members', function (Blueprint $table): void {
             $table->bigIncrements('member_id');
@@ -165,20 +159,6 @@ class DashboardTest extends TestCase
             $table->dateTime('created_at')->nullable();
         });
 
-        Schema::create('refunds', function (Blueprint $table): void {
-            $table->bigIncrements('refund_id');
-            $table->unsignedBigInteger('payment_id');
-            $table->unsignedBigInteger('requested_by');
-            $table->decimal('requested_amount', 10, 2);
-            $table->text('reason');
-            $table->string('refund_status', 20);
-            $table->unsignedBigInteger('reviewed_by')->nullable();
-            $table->dateTime('reviewed_at')->nullable();
-            $table->decimal('approved_amount', 10, 2)->nullable();
-            $table->text('decision_reason')->nullable();
-            $table->dateTime('created_at')->nullable();
-        });
-
         Schema::create('attendance', function (Blueprint $table): void {
             $table->bigIncrements('attendance_id');
             $table->unsignedBigInteger('member_id');
@@ -199,7 +179,7 @@ class DashboardTest extends TestCase
         });
     }
 
-    public function test_admin_dashboard_uses_database_metrics_and_net_revenue(): void
+    public function test_admin_dashboard_uses_database_metrics_and_payment_totals(): void
     {
         Carbon::setTestNow('2026-11-03 20:00:00');
         $admin = $this->makeUser('Admin', 'admin@example.test');
@@ -230,15 +210,6 @@ class DashboardTest extends TestCase
             '500.00',
             now()->copy()->startOfMonth()->subDay(),
         );
-        $this->makeRefund($currentPayment, $admin, '30.00', 'Approved', now());
-        $this->makeRefund(
-            $currentPayment,
-            $admin,
-            '20.00',
-            'Approved',
-            now()->copy()->startOfMonth()->subDay(),
-        );
-        $this->makeRefund($currentPayment, $admin, '10.00', 'Pending', now());
 
         Attendance::create([
             'member_id' => $activeMember->member_id,
@@ -290,8 +261,7 @@ class DashboardTest extends TestCase
             ->assertViewHas('totalMembers', 2)
             ->assertViewHas('activeMemberships', 1)
             ->assertViewHas('expiringMembershipCount', 1)
-            ->assertViewHas('netRevenue', 120.0)
-            ->assertViewHas('pendingRefundCount', 1)
+            ->assertViewHas('grossRevenue', 150.0)
             ->assertViewHas('pendingRequestCount', 1)
             ->assertViewHas('unreadNotificationCount', 1)
             ->assertViewHas('activities', fn ($activities): bool => $activities->count() === 1
@@ -328,9 +298,6 @@ class DashboardTest extends TestCase
             ->assertSee('Record payment')
             ->assertSee('Expiring memberships')
             ->assertSee('₱150.00')
-            ->assertSee('₱30.00')
-            ->assertSee('₱120.00')
-            ->assertSee(route('admin.refunds.index', ['status' => 'Pending']))
             ->assertSee(route('admin.membership-requests.index', ['status' => 'Pending']))
             ->assertSee(route('admin.memberships.index', ['status' => 'Expiring']));
 
@@ -347,6 +314,85 @@ class DashboardTest extends TestCase
             ->assertSee('A test payment was recorded.');
     }
 
+    public function test_admin_activity_is_recorded_and_remains_searchable_after_the_actor_is_deleted(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-02 16:00:00', 'UTC'));
+        $admin = $this->makeUser('Admin', 'audit-admin@example.test');
+        $actor = $this->makeUser('Admin', 'audit-actor@example.test');
+        $actor->update(['first_name' => 'Ari', 'last_name' => 'Santos']);
+        $teamAccess = route('admin.settings.team-access.index');
+        $logs = route('admin.activity-logs.index');
+        $create = route('admin.settings.team-access.store');
+
+        $this->actingAs($actor)->get($teamAccess)->assertOk()
+            ->assertSee('<fieldset data-rfid-enrollment>', false)
+            ->assertSee('id="team-rfid-add"', false)
+            ->assertSee('data-scan-rfid>Add card</button>', false);
+
+        $this->from($teamAccess)->post($create, ['role' => 'Member'])
+            ->assertSessionHasErrors(['first_name', 'role']);
+        $this->assertDatabaseCount('activity_logs', 0);
+
+        $this->from($teamAccess)->post($create, [
+            'first_name' => 'Team',
+            'last_name' => 'Account',
+            'email' => 'audit-team@example.test',
+            'role' => 'Staff',
+            'password' => 'temporary-test-password',
+        ])->assertRedirect($teamAccess);
+        $created = User::query()->where('email', 'audit-team@example.test')->sole();
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $actor->user_id,
+            'actor_name' => 'Ari Santos',
+            'action' => 'Team account created',
+            'affected_entity' => 'User',
+            'affected_record_id' => $created->user_id,
+            'created_at' => '2026-12-02 16:00:00',
+        ]);
+
+        $this->actingAs($admin)->from($teamAccess)
+            ->delete(route('admin.settings.team-access.destroy', $actor))->assertRedirect($teamAccess);
+        $this->assertDatabaseHas('activity_logs', ['user_id' => null, 'actor_name' => 'Ari Santos']);
+
+        $this->get(route('admin.activity-logs.index', ['search' => 'Ari Santos', 'date_from' => '2026-12-03', 'date_to' => '2026-12-03']))
+            ->assertOk()->assertSeeText('Ari Santos')->assertSeeText('Team account created')->assertSeeText('Dec 3, 2026 12:00 AM')
+            ->assertViewHas('activities', fn ($activities) => $activities->total() === 1);
+        $this->get(route('admin.activity-logs.index', ['date_to' => '2026-12-02']))
+            ->assertOk()->assertSeeText('No activity matches these filters.');
+        $this->actingAs($created)->get($logs)->assertForbidden();
+    }
+
+    public function test_admin_activity_can_be_filtered_by_type_and_searched_by_display_label_or_reference(): void
+    {
+        $admin = $this->makeUser('Admin', 'activity-filters@example.test');
+        DB::table('activity_logs')->insert([
+            [
+                'user_id' => $admin->user_id,
+                'action' => 'Operating interval added',
+                'affected_entity' => 'Operating schedule',
+                'affected_record_id' => 42,
+                'created_at' => '2026-12-03 00:00:00',
+            ],
+            [
+                'user_id' => $admin->user_id,
+                'action' => 'Payment recorded',
+                'affected_entity' => 'Payment',
+                'affected_record_id' => 42,
+                'created_at' => '2026-12-03 01:00:00',
+            ],
+        ]);
+
+        $this->actingAs($admin)->get(route('admin.activity-logs.index', ['search' => 'opening hours']))
+            ->assertOk()
+            ->assertSeeTextInOrder(['Gym opening hours added', 'A new opening and closing time was added to the gym schedule.', 'Gym hours #42'])
+            ->assertDontSeeText('Payment recorded');
+        $this->get(route('admin.activity-logs.index', ['search' => 'Gym hours']))
+            ->assertOk()->assertSeeText('Gym hours #42')->assertDontSeeText('Payment recorded');
+        $this->get(route('admin.activity-logs.index', ['search' => '#42', 'record_type' => 'Operating schedule']))
+            ->assertOk()->assertSeeText('Gym hours #42')->assertDontSeeText('Payment recorded')
+            ->assertViewHas('activities', fn ($activities) => $activities->total() === 1);
+    }
+
     public function test_admin_dashboard_handles_empty_data(): void
     {
         Carbon::setTestNow('2026-11-03 09:00:00');
@@ -355,7 +401,6 @@ class DashboardTest extends TestCase
         $this->actingAs($admin)
             ->get('/admin/dashboard')
             ->assertOk()
-            ->assertViewHas('pendingRefundCount', 0)
             ->assertViewHas('pendingRequestCount', 0)
             ->assertViewHas('activities', fn ($activities): bool => $activities->isEmpty())
             ->assertSee('Good afternoon, Test!')
@@ -490,7 +535,7 @@ class DashboardTest extends TestCase
         $this->assertSame('Disabled', $teamMember->fresh()->account_status);
     }
 
-    public function test_staff_dashboard_shows_operational_trends_without_admin_revenue_or_refund_totals(): void
+    public function test_staff_dashboard_shows_operational_trends_and_payment_totals(): void
     {
         Carbon::setTestNow('2026-11-03 12:00:00');
 
@@ -504,8 +549,7 @@ class DashboardTest extends TestCase
         $memberUser = $this->makeUser('Member', 'member@example.test');
         $member = $this->makeMember($memberUser, 'Casey', 'Member', 'Active');
         $membership = $this->makeMembership($member, 'Monthly Plan', '2026-11-01', '2026-11-07');
-        $payment = $this->makePayment($membership, $staff, '250.00', now());
-        $this->makeRefund($payment, $admin, '50.00', 'Approved', now());
+        $this->makePayment($membership, $staff, '250.00', now());
 
         DB::table('gym_closures')->insert([
             'title' => 'Staff dashboard closure notice',
@@ -548,18 +592,14 @@ class DashboardTest extends TestCase
             ->assertSee('href="'.route('staff.payments.create').'"', false)
             ->assertSee('href="'.route('staff.members.create').'"', false)
             ->assertSee('Check-ins today')
-            ->assertSee('Currently in gym')
+            ->assertSee('Currently inside')
             ->assertSee('Pending membership requests')
             ->assertSee('Renewal')
             ->assertSee('Casey Member')
             ->assertSee('Staff dashboard closure notice')
             ->assertSee('Operating schedule')
             ->assertDontSee('Gym closures')
-            ->assertDontSee('Revenue')
-            ->assertDontSee('Net revenue')
-            ->assertDontSee('Approved refunds')
-            ->assertViewMissing('netRevenue')
-            ->assertViewMissing('approvedRefunds');
+            ->assertDontSee('Revenue');
 
         $this->get('/staff/dashboard?attendance_from=2026-11-03&attendance_to=2026-11-03&revenue_range=12')
             ->assertOk()
@@ -636,8 +676,8 @@ class DashboardTest extends TestCase
             ->assertSee('Gym Hours Today')
             ->assertSee('Closed today')
             ->assertSee('View weekly schedule')
-            ->assertSee('People in the gym now')
-            ->assertSee('data-occupancy-endpoint="'.route('member.attendance.occupancy').'"', false)
+            ->assertSee('Gym Occupancy')
+            ->assertSee('data-live-url="'.route('member.gym-occupancy.live').'"', false)
             ->assertViewHas('currentOccupancy', 2)
             ->assertSee(route('member.attendance.index'))
             ->assertDontSee(route('member.attendance.check-out', $openVisit))
@@ -651,13 +691,13 @@ class DashboardTest extends TestCase
         $this->getJson(route('member.attendance.occupancy'))->assertForbidden();
     }
 
-    public function test_member_dashboard_groups_the_three_latest_visits_below_the_calendar(): void
+    public function test_member_dashboard_shows_attendance_activity_and_groups_the_three_latest_visits(): void
     {
         Carbon::setTestNow('2026-11-28 16:00:00');
         $user = $this->makeUser('Member', 'grouped-visits@example.test');
         $member = $this->makeMember($user, 'Taylor', 'Member', 'Active');
 
-        foreach (['2026-11-27 08:00:00', '2026-11-27 23:45:00', '2026-11-28 10:30:00', '2026-11-28 13:15:00'] as $date) {
+        foreach (['2026-11-27 08:00:00', '2026-11-27 15:45:00', '2026-11-28 10:30:00', '2026-11-28 13:15:00'] as $date) {
             Attendance::create([
                 'member_id' => $member->member_id,
                 'check_in_at' => $date,
@@ -668,10 +708,13 @@ class DashboardTest extends TestCase
 
         $response = $this->actingAs($user)->get(route('member.dashboard'))
             ->assertOk()
-            ->assertSeeInOrder(['Membership</h2>', 'Gym Hours Today', 'People in the gym now', 'Attendance activity', 'Recent visits'], false)
+            ->assertSeeInOrder(['Membership</h2>', 'Gym Hours Today', 'Gym Occupancy</h2>', 'Attendance activity', 'Recent visits'], false)
+            ->assertDontSeeText('Typical Gym Crowd')
+            ->assertSee('href="'.route('member.attendance.index').'#member-attendance-session"', false)
+            ->assertSeeText('2 active days · 4 h 0 min at the gym')
             ->assertSeeText('4 visits in the last 30 days')
             ->assertSee('Nov 28, 2026 12:45 AM')
-            ->assertDontSee('datetime="2026-11-27T08:00:00+00:00"', false);
+            ->assertDontSee('datetime="2026-11-27T16:00:00+08:00"', false);
 
         $this->assertSame(2, substr_count($response->getContent(), 'class="member-dashboard-visit-date"'));
         $this->assertSame(3, substr_count($response->getContent(), 'class="member-dashboard-visit"'));
@@ -758,12 +801,40 @@ class DashboardTest extends TestCase
                     && $days[377]['date']->toDateString() === '2013-01-06'
                     && count(array_filter($days, fn ($day) => ! $day['outside'])) === 366;
             })
-            ->assertSee('Wednesday, Feb 29, 2012 - 1 visit')
-            ->assertSee('Monday, Dec 31, 2012 - 1 visit');
+            ->assertSee('Wednesday, Feb 29, 2012 - 1 hour')
+            ->assertSee('Monday, Dec 31, 2012 - 1 hour');
 
         $this->get(route('member.dashboard', ['attendance_year' => 2013]))
             ->assertOk()
-            ->assertSee('No visits recorded in 2013.');
+            ->assertSee('No gym time recorded in 2013.');
+    }
+
+    public function test_member_dashboard_calendar_totals_completed_gym_time_by_manila_date(): void
+    {
+        Carbon::setTestNow('2026-01-01 15:00:00');
+        $user = $this->makeUser('Member', 'gym-time@example.test');
+        $member = $this->makeMember($user, 'Taylor', 'Member', 'Active');
+
+        foreach ([
+            ['2025-12-31 15:30:00', '2025-12-31 16:45:00'],
+            ['2025-12-31 16:15:00', '2025-12-31 16:30:00'],
+            ['2026-01-01 02:00:00', '2026-01-01 03:30:00'],
+            ['2026-01-01 04:00:00', null],
+        ] as [$checkIn, $checkOut]) {
+            $member->attendances()->create([
+                'check_in_at' => $checkIn,
+                'check_out_at' => $checkOut,
+                'attendance_source' => 'Member self-service',
+            ]);
+        }
+
+        $this->actingAs($user)->get(route('member.dashboard'))
+            ->assertOk()
+            ->assertSee('member-calendar-level-3" role="listitem" title="Thursday, Jan 1, 2026 - 2 hours 15 minutes"', false);
+
+        $this->get(route('member.dashboard', ['attendance_year' => 2025]))
+            ->assertOk()
+            ->assertSee('member-calendar-level-1" role="listitem" title="Wednesday, Dec 31, 2025 - 30 minutes"', false);
     }
 
     public function test_member_dashboard_handles_upcoming_expired_and_unlinked_accounts(): void
@@ -781,6 +852,131 @@ class DashboardTest extends TestCase
 
         $this->actingAs($this->makeUser('Member', 'unlinked@example.test'))->get(route('member.dashboard'))
             ->assertOk()->assertSee('No member profile is linked to this account yet.');
+    }
+
+    public function test_occupancy_page_live_data_and_trend_are_shared_across_roles(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-04-15 09:45', 'Asia/Manila'));
+        $admin = $this->makeUser('Admin', 'occupancy-admin@example.test');
+        $staff = $this->makeUser('Staff', 'occupancy-staff@example.test');
+        $user = $this->makeUser('Member', 'occupancy-member@example.test');
+        $member = $this->makeMember($user, 'First', 'Visitor', 'Active');
+        $other = $this->makeMember($this->makeUser('Member', 'private@example.test'), 'Private', 'Visitor', 'Active');
+        $this->occupancySchedule([2, 3], '08:00:00', '12:00:00');
+        DB::table('system_settings')->insert(['setting_key' => 'attendance.maximum_capacity', 'setting_value' => '1']);
+        $this->occupancyVisit($member, '2026-04-15 08:15');
+        $this->occupancyVisit($member, '2026-04-15 08:30');
+        $visit = $this->occupancyVisit($other, '2026-04-15 09:15');
+        $this->occupancyVisit($other, '2026-04-14 10:00'); // Stale open session.
+
+        $this->getJson(route('member.gym-occupancy.live'))->assertUnauthorized();
+        $this->actingAs($admin)->get(route('admin.dashboard'))
+            ->assertOk()->assertSee(route('admin.gym-occupancy.index'))->assertSee('data-gym-metric="occupancy">2', false)
+            ->assertDontSee('View full analytics');
+        $this->get(route('admin.gym-occupancy.index'))->assertOk()->assertSee('Manage capacity');
+        $this->getJson(route('member.gym-occupancy.live'))->assertForbidden();
+        $snapshot = $this->getJson(route('admin.gym-occupancy.live', ['trend' => 1]))
+            ->assertOk()->assertJsonPath('occupancy', 2)->assertJsonPath('percentage', 200)
+            ->assertJsonPath('available_slots', 0)->assertJsonPath('status', 'over')
+            ->assertJsonPath('today.highest', 2)->assertJsonPath('today.hours', [
+                ['hour' => 8, 'peak' => 1],
+                ['hour' => 9, 'peak' => 2],
+            ])->assertJsonPath('updated_at', '2026-04-15T09:45:00+08:00');
+        $points = array_merge(...$snapshot->json('today.segments'));
+        $this->assertContains([Carbon::parse('2026-04-15 09:15', 'Asia/Manila')->timestamp, 2], $points);
+        $this->assertSame(now()->timestamp, max(array_column($points, 0)));
+
+        $this->actingAs($staff)->get(route('staff.gym-occupancy.index'))->assertOk();
+        $this->actingAs($user)->get(route('member.gym-occupancy.index'))
+            ->assertOk()->assertSee('Current occupancy')->assertDontSee('Today’s occupancy by hour')
+            ->assertDontSee('Occupancy history')
+            ->assertDontSee('Historical occupancy trend')->assertDontSee('Weekly occupancy patterns')
+            ->assertDontSee('Recommended visit time')->assertDontSee('Manage capacity');
+        $this->getJson(route('member.gym-occupancy.live', ['trend' => 1]))
+            ->assertExactJson($snapshot->json())->assertDontSee('Private')->assertDontSee('member_id');
+        $this->getJson(route('admin.gym-occupancy.history'))->assertForbidden();
+        $this->getJson(route('member.gym-occupancy.history', ['days' => 14]))->assertUnprocessable();
+
+        $visit->update(['check_out_at' => now()]);
+        foreach ([5 => 'quiet', 2 => 'moderate', 1 => 'full', 0 => 'unconfigured'] as $capacity => $status) {
+            DB::table('system_settings')->update(['setting_value' => (string) $capacity]);
+            $this->getJson(route('member.gym-occupancy.live'))->assertOk()
+                ->assertJsonPath('occupancy', 1)->assertJsonPath('status', $status);
+        }
+        DB::table('system_settings')->update(['setting_value' => 'invalid']);
+        $this->getJson(route('member.gym-occupancy.live'))->assertOk()->assertJsonPath('percentage', null);
+        DB::table('system_settings')->update(['setting_value' => '4']);
+        $visit->update(['check_out_at' => null]);
+        $third = $this->makeMember($this->makeUser('Member', 'third-visitor@example.test'), 'Third', 'Visitor', 'Active');
+        $this->occupancyVisit($third, '2026-04-15 09:30');
+        $this->getJson(route('member.gym-occupancy.live'))->assertOk()
+            ->assertJsonPath('occupancy', 3)->assertJsonPath('status', 'busy')->assertJsonPath('available_slots', 1);
+    }
+
+    public function test_historical_occupancy_weights_overlap_and_only_uses_recorded_open_hours(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-04-15 10:00', 'Asia/Manila'));
+        $admin = $this->makeUser('Admin', 'history-admin@example.test');
+        $first = $this->makeMember($this->makeUser('Member', 'first@example.test'), 'First', 'Visitor', 'Active');
+        $second = $this->makeMember($this->makeUser('Member', 'second@example.test'), 'Second', 'Visitor', 'Active');
+        $this->occupancySchedule([1, 2, 3], '08:00:00', '11:00:00');
+        DB::table('gym_closures')->insert([
+            'title' => 'Maintenance', 'start_datetime' => '2026-04-14 00:00:00', 'end_datetime' => '2026-04-14 01:00:00',
+            'closure_status' => 'Completed', 'created_by' => $admin->getKey(),
+        ]);
+
+        $this->actingAs($admin)->getJson(route('admin.gym-occupancy.history', ['days' => 90]))
+            ->assertOk()->assertJsonPath('average', null)->assertJsonPath('highest', null)
+            ->assertJsonPath('from', '2026-01-15')->assertJsonPath('hours.0.average', null);
+        $this->occupancyVisit($first, '2026-04-13 08:00', '2026-04-13 08:30');
+        $this->occupancyVisit($first, '2026-04-13 08:15', '2026-04-13 08:45');
+        $this->occupancyVisit($second, '2026-04-13 08:30', '2026-04-13 09:30');
+        $this->occupancyVisit($first, '2026-04-14 08:00', '2026-04-14 10:00');
+        $this->occupancyVisit($second, '2026-04-14 07:00', '2026-04-14 09:00');
+        $this->occupancyVisit($second, '2026-04-15 09:00'); // Today's data is not in completed days.
+
+        $this->getJson(route('admin.gym-occupancy.history', ['days' => 7]))
+            ->assertOk()->assertJsonPath('from', '2026-04-08')->assertJsonPath('through', '2026-04-14')
+            ->assertJsonPath('highest', 2)->assertJsonPath('average', 0.6)
+            ->assertJsonPath('hours.0.hour', 8)->assertJsonPath('hours.0.average', 1.3)
+            ->assertJsonPath('hours.1.average', 0.8)->assertJsonPath('hours.2.average', 0)
+            ->assertJsonPath('busiest_hour', 8)->assertJsonPath('least_busy_hour', 10)
+            ->assertJsonPath('busiest_weekday', 1)->assertJsonPath('least_busy_weekday', 2)
+            ->assertJsonPath('recommended.weekday', 1)->assertJsonPath('recommended.hour', 10)
+            ->assertJsonPath('daily.0', ['date' => '2026-04-08', 'average' => null])
+            ->assertJsonPath('daily.5', ['date' => '2026-04-13', 'average' => 0.6])
+            ->assertJsonPath('heatmap.0.cells.2.average', 0)
+            ->assertJsonPath('heatmap.1.cells.0.average', null)
+            ->assertJsonPath('heatmap.2.cells.0.average', null)
+            ->assertJsonPath('heatmap.2.cells.0.open', true);
+        $this->getJson(route('admin.gym-occupancy.history'))->assertOk()->assertJsonPath('days', 30)
+            ->assertJsonPath('from', '2026-03-16')->assertJsonPath('highest', 2);
+
+        $third = $this->makeMember($this->makeUser('Member', 'third@example.test'), 'Third', 'Visitor', 'Active');
+        foreach ([$first, $second, $third] as $visitor) {
+            $this->occupancyVisit($visitor, '2026-01-19 09:00', '2026-01-19 10:00');
+        }
+        Carbon::setTestNow(now()->addMinute());
+        $this->getJson(route('admin.gym-occupancy.history', ['days' => 90]))->assertOk()
+            ->assertJsonPath('days', 90)->assertJsonPath('highest', 3);
+    }
+
+    private function occupancySchedule(array $weekdays, string $opening, string $closing): void
+    {
+        foreach ($weekdays as $day) {
+            DB::table('operating_schedules')->insert([
+                'day_of_week' => $day, 'opening_time' => $opening, 'closing_time' => $closing, 'is_open' => true,
+            ]);
+        }
+    }
+
+    private function occupancyVisit(Member $member, string $in, ?string $out = null): Attendance
+    {
+        return $member->attendances()->create([
+            'attendance_source' => 'Staff-assisted',
+            'check_in_at' => Carbon::parse($in, 'Asia/Manila')->utc(),
+            'check_out_at' => $out === null ? null : Carbon::parse($out, 'Asia/Manila')->utc(),
+        ]);
     }
 
     private function makeUser(string $role, string $email): User
@@ -833,20 +1029,6 @@ class DashboardTest extends TestCase
             'payment_method' => 'Cash',
             'payment_date' => $date,
             'received_by' => $receiver->user_id,
-        ]);
-    }
-
-    private function makeRefund(Payment $payment, User $reviewer, string $amount, string $status, Carbon $date): Refund
-    {
-        return Refund::create([
-            'payment_id' => $payment->payment_id,
-            'requested_by' => $reviewer->user_id,
-            'requested_amount' => $amount,
-            'reason' => 'Test refund record',
-            'refund_status' => $status,
-            'reviewed_by' => $status === 'Approved' ? $reviewer->user_id : null,
-            'reviewed_at' => $date,
-            'approved_amount' => $status === 'Approved' ? $amount : null,
         ]);
     }
 }

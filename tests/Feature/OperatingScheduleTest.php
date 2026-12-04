@@ -32,6 +32,8 @@ class OperatingScheduleTest extends TestCase
             $table->timestamps();
         });
 
+        $this->createActivityLogsTable();
+
         Schema::create('operating_schedules', function (Blueprint $table): void {
             $table->bigIncrements('schedule_id');
             $table->unsignedTinyInteger('day_of_week');

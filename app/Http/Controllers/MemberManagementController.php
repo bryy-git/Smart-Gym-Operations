@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Contracts\View\View;
@@ -107,6 +108,7 @@ class MemberManagementController extends Controller
             ]);
             $member->rfid_uid = $rfidUid;
             $this->saveMember($member);
+            ActivityLog::record($request, 'Member created', 'Member', $member);
 
             return $member;
         });
@@ -163,7 +165,7 @@ class MemberManagementController extends Controller
         $updatesRfidCard = $request->has('rfid_uid');
         $rfidUid = $updatesRfidCard ? $this->validatedRfidUid($request, $member) : null;
 
-        DB::transaction(function () use ($member, $validated, $updatesRfidCard, $rfidUid): void {
+        DB::transaction(function () use ($request, $member, $validated, $updatesRfidCard, $rfidUid): void {
             $lockedMember = Member::query()
                 ->whereKey($member->getKey())
                 ->lockForUpdate()
@@ -186,6 +188,9 @@ class MemberManagementController extends Controller
                 $lockedMember->rfid_uid = $rfidUid;
             }
             $this->saveMember($lockedMember);
+            if ($lockedMember->wasChanged(['first_name', 'last_name', 'phone', 'date_of_birth', 'rfid_uid']) || $user->wasChanged('email')) {
+                ActivityLog::record($request, 'Member details updated', 'Member', $lockedMember);
+            }
         });
 
         return redirect()
@@ -209,11 +214,55 @@ class MemberManagementController extends Controller
         ]);
     }
 
+    public function confirmDelete(Member $member): View
+    {
+        return view('members.delete-confirmation', ['member' => $member->load('user')]);
+    }
+
+    public function destroy(Request $request, Member $member): RedirectResponse
+    {
+        $request->validate([
+            'confirm_member_deletion' => ['required', 'accepted'],
+        ], [
+            'confirm_member_deletion.*' => 'Confirm that you want to permanently delete this member.',
+        ]);
+
+        DB::transaction(function () use ($request, $member): void {
+            $member = Member::query()->whereKey($member->getKey())->lockForUpdate()->firstOrFail();
+            $user = $member->user()->lockForUpdate()->firstOrFail();
+            abort_unless($user->role === 'Member', 409);
+
+            $memberId = $member->getKey();
+            $membershipIds = $member->memberships()->select('membership_id');
+            $attendanceIds = $member->attendances()->select('attendance_id');
+
+            DB::table('concerns')->where('member_id', $memberId)->delete();
+            DB::table('attendance_corrections')->whereIn('attendance_id', $attendanceIds)->delete();
+            DB::table('payments')->whereIn('membership_id', $membershipIds)->delete();
+            $member->membershipRequests()->delete();
+            $member->attendances()->delete();
+            $member->memberships()->delete();
+            $user->notifications()->delete();
+
+            $member->delete();
+            $user->delete();
+            ActivityLog::record($request, 'Member permanently deleted', 'Member', $member);
+        }, 3);
+
+        return redirect()->route('admin.members.index', status: 303)
+            ->with('success', 'Member permanently deleted.');
+    }
+
     public function updateRfidCard(Request $request, Member $member): RedirectResponse
     {
         $uid = $this->validatedRfidUid($request, $member);
-        $member->rfid_uid = $uid;
-        $this->saveMember($member);
+        DB::transaction(function () use ($request, $member, $uid): void {
+            $member->rfid_uid = $uid;
+            $this->saveMember($member);
+            if ($member->wasChanged('rfid_uid')) {
+                ActivityLog::record($request, $uid === null ? 'RFID card removed' : 'RFID card assigned', 'Member', $member);
+            }
+        });
 
         return redirect()
             ->route($this->routePrefix($request).'members.show', $member)
@@ -239,6 +288,7 @@ class MemberManagementController extends Controller
                     'required',
                     'regex:/\A(?:[A-F0-9]{8}|[A-F0-9]{14}|[A-F0-9]{20})\z/',
                     $uniqueUid,
+                    Rule::unique('users', 'rfid_uid'),
                 ],
             ]);
         }
@@ -268,7 +318,7 @@ class MemberManagementController extends Controller
             'confirm_status_change' => ['required', 'accepted'],
         ]);
 
-        DB::transaction(function () use ($member, $targetStatus): void {
+        DB::transaction(function () use ($request, $member, $targetStatus): void {
             $lockedMember = Member::query()
                 ->whereKey($member->getKey())
                 ->lockForUpdate()
@@ -283,6 +333,9 @@ class MemberManagementController extends Controller
 
             $lockedMember->save();
             $user->save();
+            if ($lockedMember->wasChanged('member_status') || $user->wasChanged('account_status')) {
+                ActivityLog::record($request, 'Member marked '.$targetStatus, 'Member', $lockedMember);
+            }
         });
 
         return redirect()

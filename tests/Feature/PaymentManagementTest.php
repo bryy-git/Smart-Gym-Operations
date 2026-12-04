@@ -6,10 +6,9 @@ use App\Models\Member;
 use App\Models\Membership;
 use App\Models\MembershipPlan;
 use App\Models\Payment;
-use App\Models\Refund;
 use App\Models\User;
-use App\Services\RefundService;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
@@ -21,7 +20,6 @@ class PaymentManagementTest extends BaseTestCase
     {
         parent::setUp();
 
-        Schema::dropIfExists('refunds');
         Schema::dropIfExists('payments');
         Schema::dropIfExists('memberships');
         Schema::dropIfExists('membership_plans');
@@ -38,6 +36,8 @@ class PaymentManagementTest extends BaseTestCase
             $table->string('account_status', 20);
             $table->timestamps();
         });
+
+        $this->createActivityLogsTable();
 
         Schema::create('members', function (Blueprint $table): void {
             $table->bigIncrements('member_id');
@@ -89,35 +89,20 @@ class PaymentManagementTest extends BaseTestCase
             $table->foreign('membership_id')->references('membership_id')->on('memberships');
             $table->foreign('received_by')->references('user_id')->on('users');
         });
-
-        Schema::create('refunds', function (Blueprint $table): void {
-            $table->bigIncrements('refund_id');
-            $table->unsignedBigInteger('payment_id');
-            $table->unsignedBigInteger('requested_by');
-            $table->decimal('requested_amount', 10, 2);
-            $table->text('reason');
-            $table->string('refund_status', 20)->default('Pending');
-            $table->unsignedBigInteger('reviewed_by')->nullable();
-            $table->dateTime('reviewed_at')->nullable();
-            $table->decimal('approved_amount', 10, 2)->nullable();
-            $table->text('decision_reason')->nullable();
-            $table->timestamp('created_at')->useCurrent();
-            $table->foreign('payment_id')->references('payment_id')->on('payments');
-            $table->foreign('requested_by')->references('user_id')->on('users');
-            $table->foreign('reviewed_by')->references('user_id')->on('users');
-        });
     }
 
     public function test_staff_records_payment_and_admin_can_view_details_and_print_receipt(): void
     {
         $staff = $this->makeUser('Staff', 'staff@example.test');
         $membership = $this->makeMembership($this->makeMember());
-        $paymentDate = now()->subHour()->format('Y-m-d\TH:i');
+        $this->travelTo(Carbon::parse('2026-12-02 17:08:00', 'UTC'));
+        $paymentDate = '2026-12-03T00:08';
 
         $this->actingAs($staff)
             ->get(route('staff.payments.create'))
             ->assertOk()
-            ->assertSee('Record Payment');
+            ->assertSee('Record Payment')
+            ->assertSee('max="2026-12-03T01:08"', false);
 
         $this->post(route('staff.payments.store'), [
             'membership_id' => $membership->membership_id,
@@ -134,12 +119,22 @@ class PaymentManagementTest extends BaseTestCase
         $this->assertSame('GC-750', $payment->reference_number);
         $this->assertSame('Front desk receipt', $payment->notes);
         $this->assertSame($staff->user_id, $payment->received_by);
+        $this->assertDatabaseHas('payments', ['payment_date' => '2026-12-02 16:08:00']);
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $staff->user_id,
+            'action' => 'Payment recorded',
+            'affected_entity' => 'Payment',
+            'affected_record_id' => $payment->payment_id,
+            'old_values' => null,
+            'new_values' => null,
+        ]);
 
         $this->actingAs($this->makeUser('Admin', 'admin@example.test'))
             ->get(route('admin.payments.index'))
             ->assertOk()
             ->assertSee('75.25')
-            ->assertSee('GC-750');
+            ->assertSee('GC-750')
+            ->assertSee('Dec 3, 2026 12:08 AM');
         $createPage = $this->get(route('admin.payments.create'))
             ->assertOk()
             ->assertSee('class="portal-breadcrumb" aria-label="Breadcrumb"', false)
@@ -153,19 +148,20 @@ class PaymentManagementTest extends BaseTestCase
             ->assertOk()
             ->assertSee('Payment Details')
             ->assertSee('<a href="'.route('staff.payments.index').'">Payments</a>', false)
-            ->assertSee('aria-current="page">Payment Details</span>', false)
-            ->assertSee('Remaining Refund Balance');
+            ->assertSee('aria-current="page">Payment Details</span>', false);
         $this->get(route('staff.payments.receipt', $payment))
             ->assertOk()
             ->assertSee('Payment Receipt')
             ->assertSee('Print Receipt')
-            ->assertSee('GC-750');
+            ->assertSee('GC-750')
+            ->assertSee('Dec 3, 2026 12:08 AM PHT');
     }
 
     public function test_payment_validation_rejects_nonpositive_amount_invalid_method_and_future_date(): void
     {
         $staff = $this->makeUser('Staff', 'staff@example.test');
         $membership = $this->makeMembership($this->makeMember());
+        $this->travelTo(Carbon::parse('2026-12-02 17:08:00', 'UTC'));
 
         $this->actingAs($staff)
             ->from(route('staff.payments.create'))
@@ -173,7 +169,7 @@ class PaymentManagementTest extends BaseTestCase
                 'membership_id' => $membership->membership_id,
                 'amount' => '0.00',
                 'payment_method' => 'Crypto',
-                'payment_date' => now()->addDay()->format('Y-m-d\TH:i'),
+                'payment_date' => '2026-12-03T01:09',
             ])
             ->assertRedirect(route('staff.payments.create'))
             ->assertSessionHasErrors(['amount', 'payment_method', 'payment_date']);
@@ -185,12 +181,12 @@ class PaymentManagementTest extends BaseTestCase
     {
         $membership = $this->makeMembership($this->makeMember());
         foreach ([
-            ['DATE-BEFORE', '2026-11-30 23:59:59', 'Cash'],
-            ['DATE-START', '2026-12-01 00:00:00', 'Cash'],
-            ['DATE-END', '2026-12-01 23:59:59', 'Cash'],
-            ['DATE-AFTER', '2026-12-02 00:00:00', 'Cash'],
-            ['DATE-GCASH', '2026-12-01 12:00:00', 'GCash'],
-            ['UNRELATED', '2026-12-01 12:00:00', 'Cash'],
+            ['DATE-BEFORE', '2026-11-30 15:59:59', 'Cash'],
+            ['DATE-START', '2026-11-30 16:00:00', 'Cash'],
+            ['DATE-END', '2026-12-01 15:59:59', 'Cash'],
+            ['DATE-AFTER', '2026-12-01 16:00:00', 'Cash'],
+            ['DATE-GCASH', '2026-12-01 04:00:00', 'GCash'],
+            ['UNRELATED', '2026-12-01 04:00:00', 'Cash'],
         ] as [$reference, $date, $method]) {
             $this->makePayment($membership, $reference)->update(['payment_date' => $date, 'payment_method' => $method]);
         }
@@ -200,6 +196,7 @@ class PaymentManagementTest extends BaseTestCase
             'search' => 'DATE-', 'method' => 'Cash', 'date_from' => '2026-12-01', 'date_to' => '2026-12-01',
         ]))->assertOk()->assertSee('2 payments found')
             ->assertSee('DATE-START')->assertSee('DATE-END')
+            ->assertSee('Dec 1, 2026 12:00 AM')->assertSee('Dec 1, 2026 11:59 PM')
             ->assertDontSee('DATE-BEFORE')->assertDontSee('DATE-AFTER')
             ->assertDontSee('DATE-GCASH')->assertDontSee('UNRELATED');
 
@@ -214,28 +211,44 @@ class PaymentManagementTest extends BaseTestCase
         ]))->assertRedirect(route('admin.payments.index'))->assertSessionHasErrors('date_to');
     }
 
-    public function test_payment_pdf_download_uses_applied_filters_and_requires_an_operations_role(): void
+    public function test_payment_pdf_dialog_prefills_applied_filters_and_exports_the_selected_date_range(): void
     {
+        $this->travelTo(Carbon::parse('2026-12-02 17:08:00', 'UTC'));
         $membership = $this->makeMembership($this->makeMember());
-        $this->makePayment($membership, 'PDF-INCLUDED')->update(['payment_date' => '2026-12-01 23:59:59']);
-        $this->makePayment($membership, 'PDF-OUTSIDE')->update(['payment_date' => '2026-12-02 00:00:00']);
-        $this->makePayment($membership, 'PDF-OTHER-METHOD')->update(['payment_date' => '2026-12-01 12:00:00', 'payment_method' => 'GCash']);
+        $this->makePayment($membership, 'PDF-INCLUDED')->update(['payment_date' => '2026-11-30 16:00:00']);
+        $this->makePayment($membership, 'PDF-OUTSIDE')->update(['payment_date' => '2026-12-01 16:00:00']);
+        $this->makePayment($membership, 'PDF-OTHER-METHOD')->update(['payment_date' => '2026-12-01 04:00:00', 'payment_method' => 'GCash']);
         $filters = ['search' => 'PDF-', 'method' => 'Cash', 'date_from' => '2026-12-01', 'date_to' => '2026-12-01'];
         $downloadUrl = route('staff.payments.download-pdf', $filters);
         $pdf = "%PDF-1.4 example\n";
         Process::fake(['*' => Process::result(output: $pdf)]);
 
         $this->actingAs($this->makeUser('Staff', 'pdf-staff@example.test'));
-        $this->get(route('staff.payments.index', $filters + ['page' => 2]))
-            ->assertOk()->assertSee('href="'.e($downloadUrl).'"', false);
-        $this->get($downloadUrl)->assertOk()->assertDownload('payments-'.today()->toDateString().'.pdf')
+        $tableFilters = array_replace($filters, ['date_from' => '2026-11-30', 'date_to' => '2026-12-02']);
+        $indexUrl = route('staff.payments.index', $tableFilters + ['page' => 2]);
+        $this->get($indexUrl)->assertOk()
+            ->assertSee('aria-controls="payment-pdf-dialog"', false)
+            ->assertSee('action="'.route('staff.payments.download-pdf').'" data-turbo="false"', false)
+            ->assertSee('type="hidden" name="search" value="PDF-"', false)
+            ->assertSee('type="hidden" name="method" value="Cash"', false)
+            ->assertSee('id="payment-pdf-date-from" name="date_from" type="date" value="2026-11-30"', false)
+            ->assertSee('id="payment-pdf-date-to" name="date_to" type="date" value="2026-12-02"', false);
+        Process::assertNothingRan();
+        $this->from($indexUrl)->get(route('staff.payments.download-pdf', array_replace($filters, ['date_to' => '2026-11-30'])))
+            ->assertRedirect($indexUrl)->assertSessionHasErrors('date_to');
+        Process::assertNothingRan();
+        $this->get($downloadUrl)->assertOk()->assertDownload('payments-2026-12-03.pdf')
             ->assertHeader('Content-Type', 'application/pdf')->assertContent($pdf);
         Process::assertRan(function ($process) use ($filters): bool {
             $payload = json_decode($process->input, true, flags: JSON_THROW_ON_ERROR);
 
             return $process->environment['PYTHONPATH'] === config('payment_reports.packages')
                 && $payload['filters'] === $filters
-                && array_column($payload['rows'], 'reference') === ['PDF-INCLUDED'];
+                && $payload['generated_date'] === 'Dec 3, 2026'
+                && $payload['generated_time'] === '1:08 AM'
+                && array_column($payload['rows'], 'reference') === ['PDF-INCLUDED']
+                && $payload['rows'][0]['received_date'] === 'Dec 1, 2026'
+                && $payload['rows'][0]['received_time'] === '12:00 AM';
         });
 
         $this->actingAs($this->makeUser('Admin', 'pdf-admin@example.test'))
@@ -276,166 +289,16 @@ class PaymentManagementTest extends BaseTestCase
         $this->get(route('admin.payments.index'))->assertForbidden();
     }
 
-    public function test_staff_can_request_partial_refunds_and_admin_can_approve_a_lower_amount(): void
-    {
-        $staff = $this->makeUser('Staff', 'staff@example.test');
-        $admin = $this->makeUser('Admin', 'admin@example.test');
-        $payment = $this->makePayment($this->makeMembership($this->makeMember()), 'REFUND-1', '100.00');
-
-        $this->actingAs($staff)
-            ->get(route('staff.payments.refunds.create', $payment))
-            ->assertOk()
-            ->assertSee('Remaining refundable balance');
-
-        $this->post(route('staff.payments.refunds.store', $payment), [
-            'requested_amount' => '50.00',
-            'reason' => 'Service issue',
-        ])->assertRedirect();
-
-        $refund = Refund::query()->firstOrFail();
-        $this->assertSame('Pending', $refund->refund_status);
-        $this->assertSame('50.00', $refund->requested_amount);
-        $this->assertSame($staff->user_id, $refund->requested_by);
-
-        $this->actingAs($admin)
-            ->get(route('admin.refunds.review', $refund))
-            ->assertOk()
-            ->assertSee('Approve Refund');
-
-        $this->post(route('admin.refunds.approve', $refund), [
-            'approved_amount' => '30.00',
-            'decision_reason' => 'Partial refund approved',
-        ])->assertRedirect(route('admin.refunds.show', $refund));
-
-        $this->assertSame('Approved', $refund->fresh()->refund_status);
-        $this->assertSame('30.00', $refund->fresh()->approved_amount);
-        $this->assertSame($admin->user_id, $refund->fresh()->reviewed_by);
-        $this->assertSame('70.00', app(RefundService::class)->remainingBalance($payment));
-        $this->get(route('admin.refunds.show', $refund))
-            ->assertOk()
-            ->assertSee('Partial refund approved');
-    }
-
-    public function test_cumulative_approved_refunds_cannot_exceed_payment_and_admin_can_reduce_second_approval(): void
-    {
-        $staff = $this->makeUser('Staff', 'staff@example.test');
-        $admin = $this->makeUser('Admin', 'admin@example.test');
-        $payment = $this->makePayment($this->makeMembership($this->makeMember()), 'REFUND-2', '100.00');
-        $this->actingAs($staff);
-
-        $this->post(route('staff.payments.refunds.store', $payment), [
-            'requested_amount' => '80.00',
-            'reason' => 'First refund',
-        ])->assertRedirect();
-        $firstRefund = Refund::query()->firstOrFail();
-
-        $this->post(route('staff.payments.refunds.store', $payment), [
-            'requested_amount' => '50.00',
-            'reason' => 'Second refund',
-        ])->assertRedirect();
-        $secondRefund = Refund::query()->where('refund_id', '!=', $firstRefund->refund_id)->firstOrFail();
-
-        $this->actingAs($admin)
-            ->post(route('admin.refunds.approve', $firstRefund), [
-                'approved_amount' => '80.00',
-            ])->assertRedirect();
-
-        $this->post(route('admin.refunds.approve', $secondRefund), [
-            'approved_amount' => '50.00',
-        ])->assertSessionHasErrors('approved_amount');
-        $this->assertSame('Pending', $secondRefund->fresh()->refund_status);
-
-        $this->post(route('admin.refunds.approve', $secondRefund), [
-            'approved_amount' => '20.00',
-        ])->assertRedirect();
-
-        $this->assertSame('100.00', app(RefundService::class)->approvedRefundTotal($payment));
-        $this->assertSame('0.00', app(RefundService::class)->remainingBalance($payment));
-        $this->actingAs($staff);
-        $this->from(route('staff.payments.show', $payment))
-            ->post(route('staff.payments.refunds.store', $payment), [
-                'requested_amount' => '0.01',
-                'reason' => 'No balance',
-            ])
-            ->assertRedirect(route('staff.payments.show', $payment))
-            ->assertSessionHasErrors('requested_amount');
-    }
-
-    public function test_refund_requests_reject_amounts_above_remaining_balance_and_admin_can_reject(): void
-    {
-        $staff = $this->makeUser('Staff', 'staff@example.test');
-        $admin = $this->makeUser('Admin', 'admin@example.test');
-        $payment = $this->makePayment($this->makeMembership($this->makeMember()), 'REFUND-3', '100.00');
-        $approvedRefund = $this->makeRefund($payment, $staff, '60.00', 'Previously approved');
-        $approvedRefund->refund_status = 'Approved';
-        $approvedRefund->approved_amount = '60.00';
-        $approvedRefund->reviewed_by = $admin->user_id;
-        $approvedRefund->reviewed_at = now();
-        $approvedRefund->save();
-
-        $this->actingAs($staff)
-            ->from(route('staff.payments.refunds.create', $payment))
-            ->post(route('staff.payments.refunds.store', $payment), [
-                'requested_amount' => '50.00',
-                'reason' => 'Exceeds remaining balance',
-            ])
-            ->assertRedirect(route('staff.payments.refunds.create', $payment))
-            ->assertSessionHasErrors('requested_amount');
-
-        $this->post(route('staff.payments.refunds.store', $payment), [
-            'requested_amount' => '30.00',
-            'reason' => 'Further service issue',
-        ])->assertRedirect();
-        $pendingRefund = Refund::query()->where('refund_status', 'Pending')->firstOrFail();
-
-        $this->actingAs($admin)
-            ->post(route('admin.refunds.reject', $pendingRefund), [
-                'decision_reason' => 'Not eligible',
-            ])
-            ->assertRedirect(route('admin.refunds.show', $pendingRefund));
-
-        $this->assertSame('Rejected', $pendingRefund->fresh()->refund_status);
-        $this->assertNull($pendingRefund->fresh()->approved_amount);
-        $this->assertSame('Not eligible', $pendingRefund->fresh()->decision_reason);
-    }
-
-    public function test_only_admin_can_approve_refunds_and_staff_only_see_their_own_requests(): void
-    {
-        $staff = $this->makeUser('Staff', 'staff@example.test');
-        $anotherStaff = $this->makeUser('Staff', 'another-staff@example.test');
-        $member = $this->makeMember();
-        $payment = $this->makePayment($this->makeMembership($member), 'REFUND-4');
-        $refund = $this->makeRefund($payment, $staff, '10.00', 'Staff request');
-
-        $this->actingAs($anotherStaff)
-            ->get(route('staff.refunds.show', $refund))
-            ->assertNotFound();
-        $this->get(route('staff.refunds.index'))
-            ->assertOk()
-            ->assertDontSee('Staff request');
-        $this->post(route('admin.refunds.approve', $refund), [
-            'approved_amount' => '10.00',
-        ])->assertForbidden();
-
-        $memberUser = $member->user;
-        $this->actingAs($memberUser)
-            ->get(route('staff.refunds.index'))
-            ->assertForbidden();
-        $this->get(route('admin.refunds.index'))
-            ->assertForbidden();
-    }
-
-    public function test_guests_are_redirected_from_payment_and_refund_pages(): void
+    public function test_guests_are_redirected_from_payment_pages(): void
     {
         $this->get(route('admin.payments.index'))->assertRedirect('/login');
-        $this->get(route('staff.refunds.index'))->assertRedirect('/login');
         $this->get(route('member.payments.index'))->assertRedirect('/login');
     }
 
-    public function test_payment_and_refund_routes_have_no_delete_endpoint(): void
+    public function test_payment_routes_have_no_delete_endpoint(): void
     {
         foreach (app('router')->getRoutes() as $route) {
-            if (str_contains($route->uri(), 'payment') || str_contains($route->uri(), 'refund')) {
+            if (str_contains($route->uri(), 'payment')) {
                 $this->assertNotContains('DELETE', $route->methods());
             }
         }
@@ -502,21 +365,6 @@ class PaymentManagementTest extends BaseTestCase
             'payment_date' => now(),
             'received_by' => $receiver->user_id,
             'notes' => null,
-        ]);
-    }
-
-    private function makeRefund(
-        Payment $payment,
-        User $requester,
-        string $amount,
-        string $reason,
-    ): Refund {
-        return Refund::create([
-            'payment_id' => $payment->payment_id,
-            'requested_by' => $requester->user_id,
-            'requested_amount' => $amount,
-            'reason' => $reason,
-            'refund_status' => 'Pending',
         ]);
     }
 }

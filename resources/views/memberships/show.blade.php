@@ -30,7 +30,7 @@
                 <tbody>
                 @foreach ($membership->payments as $payment)
                     <tr>
-                        <td>{{ $payment->payment_date->format('M j, Y g:i A') }}</td>
+                        <td>{{ $payment->localPaymentDate()->format('M j, Y g:i A') }} PHT</td>
                         <td>{{ number_format((float) $payment->amount, 2) }}</td>
                         <td>{{ $payment->payment_method }}</td>
                         <td>{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</td>
