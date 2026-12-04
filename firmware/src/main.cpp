@@ -27,17 +27,19 @@ constexpr uint8_t displaySdaPin = 32;
 constexpr uint8_t displaySclPin = 33;
 constexpr uint8_t displayAddress = 0x3C;
 constexpr unsigned long messageDuration = 3000;
+constexpr unsigned long apiCheckInterval = 15000;
 
 U8X8_SSD1306_128X64_NONAME_HW_I2C display(U8X8_PIN_NONE, displaySclPin, displaySdaPin);
 bool displayReady = false;
 bool showingMessage = false;
 unsigned long messageStartedAt = 0;
+String closedGymDisplay;
 Ticker doorCloseTimer;
 bool doorServoReady = false;
 
 void setDoorPosition(uint32_t pulseUs)
 {
-    const uint32_t duty = pulseUs * doorServoFrequency * (1UL << doorServoResolution) / 1000000ULL;
+    const uint32_t duty = pulseUs * doorServoFrequency * (1ULL << doorServoResolution) / 1000000ULL;
     ledcWrite(doorServoChannel, duty);
 }
 
@@ -56,15 +58,42 @@ void openDoor()
     setDoorPosition(doorOpenPulseUs);
 }
 
-void showTapPrompt()
+void drawCenteredLine(uint8_t row, const String &text)
+{
+    const String line = text.substring(0, 16);
+    display.drawString((16 - line.length()) / 2, row, line.c_str());
+}
+
+void showIdleDisplay()
 {
     digitalWrite(redLedPin, LOW);
     digitalWrite(greenLedPin, LOW);
     if (displayReady) {
         display.clearDisplay();
-        display.drawString(1, 3, "TAP YOUR CARD");
+        if (closedGymDisplay.isEmpty()) {
+            drawCenteredLine(3, "TAP YOUR CARD");
+        } else {
+            const int separator = closedGymDisplay.indexOf('|');
+            drawCenteredLine(2, "GYM CLOSED");
+            drawCenteredLine(4, closedGymDisplay.substring(0, separator));
+            drawCenteredLine(5, closedGymDisplay.substring(separator + 1));
+        }
     }
     showingMessage = false;
+}
+
+void updateGymDisplay(const String &status)
+{
+    if (status != "OPEN" && status.indexOf('|') < 0) {
+        return;
+    }
+
+    const String next = status == "OPEN" ? String() : status;
+    if (next != closedGymDisplay) {
+        closedGymDisplay = next;
+        showIdleDisplay();
+        Serial.printf("Gym display status: %s\n", status.c_str());
+    }
 }
 
 void showEntryLed(bool approved)
@@ -83,7 +112,7 @@ void testEntryLeds()
     Serial.println("LED test: GREEN on D14.");
     showEntryLed(true);
     delay(750);
-    showTapPrompt();
+    showIdleDisplay();
     Serial.println("LED test complete.");
 }
 
@@ -127,7 +156,7 @@ void initializeDisplay()
     display.begin();
     display.setFont(u8x8_font_chroma48medium8_r);
     displayReady = true;
-    showTapPrompt();
+    showIdleDisplay();
     Serial.println("OLED initialized at 0x3C. Showing TAP YOUR CARD.");
 }
 
@@ -193,8 +222,8 @@ void sendAttendance(const char *reader, const char *uid)
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Content-Type", "application/json");
     request.addHeader("Accept", "application/json");
-    const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result"};
-    request.collectHeaders(responseHeaders, 2);
+    const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result", gymDisplayHeader};
+    request.collectHeaders(responseHeaders, 3);
     const String payload = String("{\"reader\":\"") + reader + "\",\"uid\":\"" + uid + "\"}";
     const int status = request.POST(payload);
     if (status <= 0 || status == HTTP_CODE_UNAUTHORIZED || status >= 500) {
@@ -204,9 +233,14 @@ void sendAttendance(const char *reader, const char *uid)
     if (status > 0) {
         Serial.printf("Attendance HTTP %d: ", status);
         Serial.println(request.getString());
+        if (status == HTTP_CODE_OK) {
+            openDoor();
+        }
         if (strcmp(reader, "ENTRY") == 0) {
-            if (status == HTTP_CODE_OK) {
-                openDoor();
+            updateGymDisplay(request.header(gymDisplayHeader));
+            if (!closedGymDisplay.isEmpty()) {
+                showEntryLed(status == HTTP_CODE_OK);
+            } else if (status == HTTP_CODE_OK) {
                 showWelcome(request.header(responseHeaders[0]));
             } else {
                 showEntryDenial(request.header(responseHeaders[1]));
@@ -233,19 +267,20 @@ void checkNetwork()
         }
     }
 
-    if (!connected || attendanceApiReady || (!justConnected && millis() - lastApiCheckAt < 15000)) {
+    if (!connected || (!justConnected && millis() - lastApiCheckAt < apiCheckInterval)) {
         return;
     }
 
-    const int status = checkAttendanceApi();
+    String gymDisplay;
+    const int status = checkAttendanceApi(gymDisplay);
     lastApiCheckAt = millis();
-    attendanceApiReady = status == HTTP_CODE_OK;
-    Serial.printf("Attendance API health HTTP: %d\n", status);
-    if (attendanceApiReady) {
-        Serial.println("Attendance API ready.");
-    } else {
-        Serial.println("Attendance API unavailable. Retrying automatically.");
+    const bool ready = status == HTTP_CODE_OK;
+    if (!ready || !attendanceApiReady) {
+        Serial.printf("Attendance API health HTTP: %d\n", status);
+        Serial.println(ready ? "Attendance API ready." : "Attendance API unavailable. Retrying automatically.");
     }
+    attendanceApiReady = ready;
+    updateGymDisplay(gymDisplay);
 }
 
 void printCard(Reader &reader)
@@ -326,7 +361,7 @@ void setup()
 void loop()
 {
     if (showingMessage && millis() - messageStartedAt >= messageDuration) {
-        showTapPrompt();
+        showIdleDisplay();
     }
 
     while (Serial.available()) {
@@ -350,7 +385,9 @@ void loop()
         delay(20);
         return;
     }
-    checkNetwork();
+    if (!enrollingCard) {
+        checkNetwork();
+    }
     for (auto &reader : readers) {
         printCard(reader);
     }

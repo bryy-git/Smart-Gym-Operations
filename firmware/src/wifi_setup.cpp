@@ -131,7 +131,7 @@ const char *attendanceEndpoint()
     return current.endpoint;
 }
 
-static int checkAttendanceApiAt(const char *endpoint)
+static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullptr)
 {
     String healthUrl = endpoint;
     const int lastSlash = healthUrl.lastIndexOf('/');
@@ -145,14 +145,21 @@ static int checkAttendanceApiAt(const char *endpoint)
     if (!request.begin(healthUrl)) return -1;
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Accept", "application/json");
+    if (gymDisplay != nullptr) {
+        const char *headers[] = {gymDisplayHeader};
+        request.collectHeaders(headers, 1);
+    }
     const int result = request.GET();
+    if (result == HTTP_CODE_OK && gymDisplay != nullptr) {
+        *gymDisplay = request.header(gymDisplayHeader);
+    }
     request.end();
     return result;
 }
 
-int checkAttendanceApi()
+int checkAttendanceApi(String &gymDisplay)
 {
-    return checkAttendanceApiAt(attendanceEndpoint());
+    return checkAttendanceApiAt(attendanceEndpoint(), &gymDisplay);
 }
 
 void connectSavedWifi()
