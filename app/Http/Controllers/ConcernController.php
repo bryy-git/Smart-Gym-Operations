@@ -64,7 +64,11 @@ class ConcernController extends Controller
 
         $concern = DB::transaction(function () use ($request, $member, $data, $references): Concern {
             $concern = Concern::query()->create([...$data, ...$references, 'member_id' => $member->member_id]);
-            ActivityLog::record($request, 'Concern submitted', 'Concern', $concern);
+            ActivityLog::record($request, 'Concern submitted', 'Concern', ActivityLog::details([
+                'Subject' => $concern->subject,
+                'Category' => $concern->category,
+                'Status' => $concern->status,
+            ]), $concern);
 
             return $concern;
         });
@@ -96,7 +100,7 @@ class ConcernController extends Controller
 
             $record->replies()->create(['author_id' => $request->user()->user_id, 'message' => $data['message']]);
             $record->touch();
-            ActivityLog::record($request, 'Concern reply sent', 'Concern', $record);
+            ActivityLog::record($request, 'Concern reply sent', 'Concern', 'A reply was added to “'.$record->subject.'”.', $record);
 
             return $record;
         });
@@ -137,7 +141,11 @@ class ConcernController extends Controller
             $summary = $statusChanged ? 'is now '.$record->status : 'received a reply';
             $notifications->create($record->member->user, 'Concern update', 'Concern #'.$record->id.' updated',
                 'Your concern #'.$record->id.' '.$summary.'. Open My Concerns to view the update.');
-            ActivityLog::record($request, $statusChanged ? 'Concern marked '.$record->status : 'Concern reply sent', 'Concern', $record);
+            ActivityLog::record($request, $statusChanged ? 'Concern marked '.$record->status : 'Concern reply sent', 'Concern', ActivityLog::details([
+                'Subject' => $record->subject,
+                'Status' => $record->status,
+                ...($message !== null ? ['Reply' => 'Added'] : []),
+            ]), $record);
         }, 3);
 
         return $this->redirectToConcern($request, $concern, 'Concern updated.');
@@ -159,7 +167,11 @@ class ConcernController extends Controller
             $record->feedback = $data['feedback'] ?? null;
             $record->rated_at = now();
             $record->save();
-            ActivityLog::record($request, 'Concern rated', 'Concern', $record);
+            ActivityLog::record($request, 'Concern rated', 'Concern', ActivityLog::details([
+                'Subject' => $record->subject,
+                'Rating' => $record->rating.' out of 5',
+                ...($record->feedback !== null ? ['Feedback' => 'Submitted'] : []),
+            ]), $record);
 
             return $record;
         });

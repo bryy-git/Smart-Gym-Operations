@@ -104,10 +104,23 @@ class OperatingScheduleTest extends TestCase
 
         $this->assertDatabaseCount('operating_schedules', 2);
 
+        $this->put(route('admin.operating-schedules.update', $firstSchedule), [
+            'opening_time' => '08:30',
+            'closing_time' => '11:30',
+        ])->assertRedirect(route('admin.operating-schedules.index'));
+
         $this->patch(route('admin.operating-schedules.day.close', 1))
             ->assertRedirect(route('admin.operating-schedules.index'));
 
         $this->assertSame(0, OperatingSchedule::query()->where('day_of_week', 1)->where('is_open', true)->count());
+        $this->get(route('admin.activity-logs.index'))
+            ->assertOk()
+            ->assertSeeTextInOrder([
+                'All Monday time slots were set to closed.',
+                'Gym hours updated',
+                'Monday: 8:30 AM to 11:30 AM PHT',
+                'Monday: 9:00 AM to 12:00 PM PHT',
+            ]);
         $this->get(route('admin.operating-schedules.index'))
             ->assertOk()
             ->assertSee('Monday')

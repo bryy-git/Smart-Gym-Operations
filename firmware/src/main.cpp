@@ -16,12 +16,11 @@ constexpr uint8_t mosiPin = 23;
 constexpr uint8_t resetPin = 27;
 constexpr uint8_t doorServoPin = 25;
 constexpr uint8_t redLedPin = 26;
-constexpr uint8_t greenLedPin = 14;
 constexpr uint8_t doorServoChannel = 0;
 constexpr uint8_t doorServoResolution = 16;
 constexpr uint32_t doorServoFrequency = 50;
 constexpr uint32_t doorClosedPulseUs = 1100;
-constexpr uint32_t doorOpenPulseUs = 1800;
+constexpr uint32_t doorOpenPulseUs = 2100;
 constexpr uint32_t doorOpenDurationMs = 3000;
 constexpr uint8_t displaySdaPin = 32;
 constexpr uint8_t displaySclPin = 33;
@@ -67,7 +66,6 @@ void drawCenteredLine(uint8_t row, const String &text)
 void showIdleDisplay()
 {
     digitalWrite(redLedPin, LOW);
-    digitalWrite(greenLedPin, LOW);
     if (displayReady) {
         display.clearDisplay();
         if (closedGymDisplay.isEmpty()) {
@@ -96,46 +94,41 @@ void updateGymDisplay(const String &status)
     }
 }
 
-void showEntryLed(bool approved)
+void showEntryFeedback(bool rejected)
 {
-    digitalWrite(approved ? redLedPin : greenLedPin, LOW);
-    digitalWrite(approved ? greenLedPin : redLedPin, HIGH);
+    digitalWrite(redLedPin, rejected ? HIGH : LOW);
     messageStartedAt = millis();
     showingMessage = true;
 }
 
-void testEntryLeds()
-{
-    Serial.println("LED test: RED on D26.");
-    showEntryLed(false);
-    delay(750);
-    Serial.println("LED test: GREEN on D14.");
-    showEntryLed(true);
-    delay(750);
-    showIdleDisplay();
-    Serial.println("LED test complete.");
-}
-
 void showEntryDenial(const String &result)
 {
-    if (result != "card_not_registered" && result != "membership_expired") {
+    const char *firstLine;
+    const char *secondLine;
+    if (result == "card_not_registered") {
+        firstLine = "CARD NOT";
+        secondLine = "REGISTERED";
+    } else if (result == "membership_expired") {
+        firstLine = "MEMBERSHIP";
+        secondLine = "EXPIRED";
+    } else if (result == "no_active_membership") {
+        firstLine = "NO ACTIVE";
+        secondLine = "MEMBERSHIP";
+    } else if (result == "account_deactivated") {
+        firstLine = "ACCOUNT";
+        secondLine = "DEACTIVATED";
+    } else {
         return;
     }
 
-    const bool unknownCard = result == "card_not_registered";
-    showEntryLed(false);
+    showEntryFeedback(true);
     if (!displayReady) {
         return;
     }
 
     display.clearDisplay();
-    if (unknownCard) {
-        display.drawString(4, 2, "CARD NOT");
-        display.drawString(3, 4, "REGISTERED");
-    } else {
-        display.drawString(3, 2, "MEMBERSHIP");
-        display.drawString(4, 4, "EXPIRED");
-    }
+    drawCenteredLine(2, firstLine);
+    drawCenteredLine(4, secondLine);
 }
 
 void initializeDisplay()
@@ -162,7 +155,7 @@ void initializeDisplay()
 
 void showWelcome(const String &name)
 {
-    showEntryLed(true);
+    showEntryFeedback(false);
     if (!displayReady) {
         return;
     }
@@ -238,12 +231,15 @@ void sendAttendance(const char *reader, const char *uid)
         }
         if (strcmp(reader, "ENTRY") == 0) {
             updateGymDisplay(request.header(gymDisplayHeader));
-            if (!closedGymDisplay.isEmpty()) {
-                showEntryLed(status == HTTP_CODE_OK);
+            const String result = request.header(responseHeaders[1]);
+            if (result == "account_deactivated") {
+                showEntryDenial(result);
+            } else if (!closedGymDisplay.isEmpty()) {
+                showEntryFeedback(status != HTTP_CODE_OK);
             } else if (status == HTTP_CODE_OK) {
                 showWelcome(request.header(responseHeaders[0]));
             } else {
-                showEntryDenial(request.header(responseHeaders[1]));
+                showEntryDenial(result);
             }
         }
     } else {
@@ -324,8 +320,7 @@ void setup()
     Serial.setRxBufferSize(768);
     Serial.begin(115200);
     pinMode(redLedPin, OUTPUT);
-    pinMode(greenLedPin, OUTPUT);
-    testEntryLeds();
+    digitalWrite(redLedPin, LOW);
     doorServoReady = ledcSetup(doorServoChannel, doorServoFrequency, doorServoResolution) != 0;
     if (doorServoReady) {
         closeDoor();
@@ -343,8 +338,15 @@ void setup()
         digitalWrite(reader.selectPin, HIGH);
     }
 
+    // Both readers share the reset line. Release it before configuring either reader.
+    pinMode(resetPin, OUTPUT);
+    digitalWrite(resetPin, LOW);
+    delayMicroseconds(2);
+    digitalWrite(resetPin, HIGH);
+    delay(50);
+
     for (auto &reader : readers) {
-        reader.device.PCD_Init(reader.selectPin, resetPin);
+        reader.device.PCD_Init(reader.selectPin, MFRC522::UNUSED_PIN);
         reader.device.PCD_AntennaOff();
         const uint8_t version = reader.device.PCD_ReadRegister(MFRC522::VersionReg);
         reader.connected = version != 0x00 && version != 0xFF;

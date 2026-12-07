@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Attendance;
 use App\Models\GymClosure;
+use Generator;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -80,12 +81,7 @@ class OccupancyAnalyticsService
         }
 
         // Use the actual hour keys from the operating intervals even when no records exist.
-        $hourKeys = [];
-        foreach ($open as $day) {
-            $hourKeys += $day;
-        }
-        $hourKeys = array_keys($hourKeys);
-        sort($hourKeys);
+        $hourKeys = $this->hourKeys($open);
 
         $heatmap = [];
         foreach (range(1, 7) as $weekday) {
@@ -138,11 +134,67 @@ class OccupancyAnalyticsService
         ];
     }
 
+    private function hourKeys(array $open): array
+    {
+        $hours = [];
+        foreach ($open as $day) {
+            $hours += $day;
+        }
+        $hours = array_keys($hours);
+        sort($hours);
+
+        return $hours;
+    }
+
     private function slots(Carbon $start, Carbon $end, bool $includePoints = false): array
     {
         $schedules = $this->gymHours->weeklySchedules();
+        ['windows' => $windows, 'open' => $open] = $this->slotWindows($start, $end, $schedules);
+        $eventEnd = $includePoints ? $end->copy()->addSecond() : $end;
+        $events = $windows === [] ? [] : $this->events($start, $eventEnd, $schedules);
+        $samples = [];
+        $counts = array_values($events);
+        $times = array_keys($events);
+        $event = $occupancy = 0;
+
+        foreach ($windows as ['date' => $date, 'weekday' => $weekday, 'hour' => $hour, 'minute' => $minute, 'from' => $from, 'stop' => $stop, 'continues' => $continues]) {
+            while (isset($times[$event]) && $times[$event] <= $from) {
+                $occupancy += $counts[$event++];
+            }
+            $points = $includePoints ? [[$from, $occupancy]] : [];
+            $peak = $occupancy;
+            $previous = $from;
+            $personSeconds = 0;
+            while (isset($times[$event]) && $times[$event] < $stop) {
+                $time = $times[$event];
+                $personSeconds += ($time - $previous) * $occupancy;
+                $occupancy += $counts[$event++];
+                $peak = max($peak, $occupancy);
+                $previous = $time;
+                if ($includePoints) {
+                    $points[] = [$time, $occupancy];
+                }
+            }
+            if ($includePoints) {
+                $lastOccupancy = $occupancy + ($continues ? ($events[$stop] ?? 0) : 0);
+                $points[] = [$stop, $lastOccupancy];
+                $peak = max($peak, $lastOccupancy);
+            }
+            $samples[] = [
+                'date' => $date, 'weekday' => $weekday, 'hour' => $hour,
+                'minute' => $minute, 'seconds' => $stop - $from,
+                'person_seconds' => $personSeconds + ($stop - $previous) * $occupancy,
+                'peak' => $peak, 'points' => $points,
+            ];
+        }
+
+        return ['samples' => $samples, 'open' => $open];
+    }
+
+    private function slotWindows(Carbon $start, Carbon $end, Collection $schedules): array
+    {
         if ($schedules->isEmpty()) {
-            return ['samples' => [], 'open' => []];
+            return ['windows' => [], 'open' => []];
         }
 
         $closures = GymClosure::query()->where('start_datetime', '<', $end->copy()->utc())
@@ -151,13 +203,7 @@ class OccupancyAnalyticsService
             ->where(fn ($query) => $query->whereNull('check_out_at')->orWhereColumn('check_out_at', '>', 'check_in_at'))
             ->min('check_in_at');
         $recordingStart = $firstCheckIn === null ? $end->timestamp : Carbon::parse($firstCheckIn, 'UTC')->timestamp;
-        $eventEnd = $includePoints ? $end->copy()->addSecond() : $end;
-        $events = $recordingStart < $eventEnd->timestamp ? $this->events($start, $eventEnd, $schedules) : [];
-
-        $samples = $open = [];
-        $counts = array_values($events);
-        $times = array_keys($events);
-        $event = $occupancy = 0;
+        $windows = $open = [];
 
         for ($day = $start->copy()->startOfDay(); $day->lt($end); $day->addDay()) {
             $weekday = $day->dayOfWeekIso;
@@ -176,45 +222,32 @@ class OccupancyAnalyticsService
                         continue;
                     }
 
-                    while (isset($times[$event]) && $times[$event] <= $from) {
-                        $occupancy += $counts[$event++];
-                    }
-                    $points = $includePoints ? [[$from, $occupancy]] : [];
-                    $peak = $occupancy;
-                    $previous = $from;
-                    $personSeconds = 0;
-                    while (isset($times[$event]) && $times[$event] < $stop) {
-                        $time = $times[$event];
-                        $personSeconds += ($time - $previous) * $occupancy;
-                        $occupancy += $counts[$event++];
-                        $peak = max($peak, $occupancy);
-                        $previous = $time;
-                        if ($includePoints) {
-                            $points[] = [$time, $occupancy];
-                        }
-                    }
-                    if ($includePoints) {
-                        $atNow = $stop === $end->timestamp && $interval['end']->gt($end);
-                        $lastOccupancy = $occupancy + ($atNow ? ($events[$stop] ?? 0) : 0);
-                        $points[] = [$stop, $lastOccupancy];
-                        $peak = max($peak, $lastOccupancy);
-                    }
-                    $samples[] = [
+                    $windows[] = [
                         'date' => $date, 'weekday' => $weekday, 'hour' => $hour,
-                        'minute' => $minute, 'seconds' => $stop - $from,
-                        'person_seconds' => $personSeconds + ($stop - $previous) * $occupancy,
-                        'peak' => $peak, 'points' => $points,
+                        'minute' => $minute, 'from' => $from, 'stop' => $stop,
+                        'continues' => $stop === $end->timestamp && $interval['end']->gt($end),
                     ];
                 }
             }
         }
 
-        return ['samples' => $samples, 'open' => $open];
+        return ['windows' => $windows, 'open' => $open];
     }
 
     private function events(Carbon $start, Carbon $end, Collection $schedules): array
     {
         $events = [];
+        foreach ($this->visitIntervals($start, $end, $schedules) as ['from' => $from, 'to' => $to]) {
+            $events[$from] = ($events[$from] ?? 0) + 1;
+            $events[$to] = ($events[$to] ?? 0) - 1;
+        }
+        ksort($events);
+
+        return array_filter($events);
+    }
+
+    private function visitIntervals(Carbon $start, Carbon $end, Collection $schedules): Generator
+    {
         $previous = null;
         $sessions = Attendance::query()->where('check_in_at', '<', $end->copy()->utc())
             ->where(fn ($query) => $query->where('check_out_at', '>', $start->copy()->utc())
@@ -241,25 +274,14 @@ class OccupancyAnalyticsService
 
                 continue;
             }
-            $this->addEvents($events, $previous);
+            if ($previous !== null) {
+                yield $previous;
+            }
             $previous = ['member' => $session->member_id, 'from' => $from, 'to' => $to];
         }
-        $this->addEvents($events, $previous);
-        ksort($events);
-
-        return array_filter($events);
-    }
-
-    private function addEvents(array &$events, ?array $interval): void
-    {
-        if ($interval === null) {
-            return;
+        if ($previous !== null) {
+            yield $previous;
         }
-
-        $from = $interval['from'];
-        $to = $interval['to'];
-        $events[$from] = ($events[$from] ?? 0) + 1;
-        $events[$to] = ($events[$to] ?? 0) - 1;
     }
 
     private function addSample(?array &$total, array $slot): void

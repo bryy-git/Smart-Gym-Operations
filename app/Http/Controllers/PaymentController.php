@@ -175,7 +175,14 @@ class PaymentController extends Controller
                 'received_by' => $request->user()->user_id,
                 'notes' => $validated['notes'] ?? null,
             ]);
-            ActivityLog::record($request, 'Payment recorded', 'Payment', $payment);
+            $member = $payment->membership->member;
+            ActivityLog::record($request, 'Payment recorded', 'Payment', ActivityLog::details([
+                'Member' => trim($member->first_name.' '.$member->last_name),
+                'Amount paid' => '₱'.number_format((float) $payment->amount, 2),
+                'Method' => $payment->payment_method,
+                'Paid at' => ActivityLog::localTimestamp($payment->payment_date),
+                ...($payment->reference_number !== null ? ['Payment reference' => $payment->reference_number] : []),
+            ]), $payment);
 
             return $payment;
         });

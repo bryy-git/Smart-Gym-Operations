@@ -35,7 +35,7 @@
         </label>
     @endif
 </div>
-<fieldset data-rfid-enrollment>
+<fieldset data-rfid-enrollment data-enrollment-url="{{ route('admin.rfid-enrollments.store') }}">
     <legend>RFID card</legend>
     <div class="record-directory-fields team-access-rfid-fields">
         <label for="{{ $rfidId }}">Card UID
@@ -46,5 +46,5 @@
         </label>
         <button type="button" class="record-directory-button" data-scan-rfid>{{ $account ? 'Scan card' : 'Add card' }}</button>
     </div>
-    <p id="{{ $rfidId }}-feedback" class="record-directory-meta" data-rfid-feedback role="status">Connect the ESP32 by USB to scan a card, or enter its UID.</p>
+    <p id="{{ $rfidId }}-feedback" class="record-directory-meta" data-rfid-feedback role="status">Scan over Wi-Fi or enter the card UID.</p>
 </fieldset>

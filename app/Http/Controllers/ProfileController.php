@@ -59,9 +59,9 @@ class ProfileController extends Controller
         $validated = $request->validate($rules);
 
         DB::transaction(function () use ($request, $profileService, $user, $member, $validated): void {
-            $changed = $profileService->update($user, $member, $validated);
-            if ($changed && $user->role === 'Member') {
-                ActivityLog::record($request, 'Profile updated', 'Account');
+            $changes = $profileService->update($user, $member, $validated);
+            if ($changes !== [] && $user->role === 'Member') {
+                ActivityLog::record($request, 'Profile updated', 'Account', ActivityLog::details($changes));
             }
         });
 
@@ -88,7 +88,7 @@ class ProfileController extends Controller
         DB::transaction(function () use ($request, $profileService, $user, $validated): void {
             $profileService->updatePassword($user, $validated['password']);
             if ($user->role === 'Member') {
-                ActivityLog::record($request, 'Password changed', 'Account');
+                ActivityLog::record($request, 'Password changed', 'Account', 'Your new sign-in password was saved.');
             }
         });
 

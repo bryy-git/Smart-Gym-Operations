@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\MemberManagementController;
+use App\Http\Controllers\RfidEnrollmentController;
 use Illuminate\Support\Facades\Route;
 
 foreach (['admin', 'staff'] as $audience) {
@@ -9,6 +10,12 @@ foreach (['admin', 'staff'] as $audience) {
         ->name($audience.'.')
         ->controller(MemberManagementController::class)
         ->group(function (): void {
+            Route::post('/rfid-enrollments', [RfidEnrollmentController::class, 'store'])->name('rfid-enrollments.store');
+            Route::get('/rfid-enrollments/{enrollment}', [RfidEnrollmentController::class, 'show'])
+                ->whereUuid('enrollment')->name('rfid-enrollments.show');
+            Route::delete('/rfid-enrollments/{enrollment}', [RfidEnrollmentController::class, 'destroy'])
+                ->whereUuid('enrollment')->name('rfid-enrollments.destroy');
+
             Route::get('/members', 'index')->name('members.index');
             Route::get('/members/create', 'create')->name('members.create');
             Route::post('/members', 'store')->name('members.store');

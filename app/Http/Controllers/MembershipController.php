@@ -201,7 +201,9 @@ class MembershipController extends Controller
                 $activationService,
                 isset($validated['expected_membership_id']) ? (int) $validated['expected_membership_id'] : null,
             );
-            ActivityLog::record($request, 'Paid membership assigned', 'Membership', $membership);
+            ActivityLog::record($request, 'Paid membership assigned', 'Membership', ActivityLog::details(
+                $this->membershipDetails($membership, $validated['payment_method']),
+            ), $membership);
 
             return $membership;
         });
@@ -255,7 +257,10 @@ class MembershipController extends Controller
 
         DB::transaction(function () use ($request, $membershipService, $member, $plan, $validated): void {
             $purchase = $membershipService->createPurchaseRequest($member, $plan, $request->user(), $validated['request_reason'] ?? null);
-            ActivityLog::record($request, 'Membership purchase requested', 'Membership request', $purchase);
+            ActivityLog::record($request, 'Membership purchase requested', 'Membership request', ActivityLog::details([
+                'Requested plan' => $purchase->plan->plan_name,
+                'Status' => $purchase->request_status,
+            ]), $purchase);
         });
 
         return redirect()
@@ -277,7 +282,10 @@ class MembershipController extends Controller
         $plan = MembershipPlan::query()->findOrFail($validated['plan_id']);
         DB::transaction(function () use ($request, $membershipService, $member, $membership, $plan, $validated): void {
             $renewal = $membershipService->createRenewalRequest($member, $membership, $plan, $request->user(), $validated['request_reason'] ?? null);
-            ActivityLog::record($request, 'Membership renewal requested', 'Membership request', $renewal);
+            ActivityLog::record($request, 'Membership renewal requested', 'Membership request', ActivityLog::details([
+                'Requested plan' => $renewal->plan->plan_name,
+                'Status' => $renewal->request_status,
+            ]), $renewal);
         });
 
         return redirect()
@@ -356,7 +364,11 @@ class MembershipController extends Controller
 
         $createdMembership = DB::transaction(function () use ($request, $membershipRequest, $membershipService, $activationService, $validated): Membership {
             $membership = $membershipService->approveRequest($membershipRequest, $request->user(), $validated, $activationService);
-            ActivityLog::record($request, 'Membership request approved', 'Membership request', $membershipRequest);
+            ActivityLog::record($request, 'Membership request approved', 'Membership request', ActivityLog::details([
+                'Request status' => 'Approved',
+                ...$this->membershipDetails($membership, $validated['payment_method']),
+                ...(isset($validated['decision_reason']) ? ['Decision reason' => $validated['decision_reason']] : []),
+            ]), $membershipRequest);
 
             return $membership;
         });
@@ -418,7 +430,13 @@ class MembershipController extends Controller
 
         DB::transaction(function () use ($request, $membershipRequest, $membershipService, $validated): void {
             $membershipService->rejectRequest($membershipRequest, $request->user(), $validated['decision_reason'] ?? null);
-            ActivityLog::record($request, 'Membership request rejected', 'Membership request', $membershipRequest);
+            $member = $membershipRequest->member;
+            ActivityLog::record($request, 'Membership request rejected', 'Membership request', ActivityLog::details([
+                'Member' => trim($member->first_name.' '.$member->last_name),
+                'Requested plan' => $membershipRequest->plan->plan_name,
+                'Request status' => 'Rejected',
+                ...(isset($validated['decision_reason']) ? ['Decision reason' => $validated['decision_reason']] : []),
+            ]), $membershipRequest);
         });
         /*
         DB::transaction(function () use ($membershipRequest, $request, $validated): void {
@@ -441,6 +459,21 @@ class MembershipController extends Controller
         return redirect()
             ->route($this->routePrefix($request).'membership-requests.index')
             ->with('success', 'Membership request rejected.');
+    }
+
+    private function membershipDetails(Membership $membership, string $paymentMethod): array
+    {
+        $member = $membership->member;
+
+        return [
+            'Member' => trim($member->first_name.' '.$member->last_name),
+            'Plan' => $membership->plan_name_snapshot,
+            'Starts' => $membership->start_date->format('M j, Y'),
+            'Ends' => $membership->end_date->format('M j, Y'),
+            'Membership status' => $membership->display_status,
+            'Amount paid' => '₱'.number_format((float) $membership->plan_price_snapshot, 2),
+            'Payment method' => $paymentMethod,
+        ];
     }
 
     private function memberForUser(Request $request): Member

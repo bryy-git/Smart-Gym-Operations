@@ -12,11 +12,10 @@
         </div>
     </details>
 
-    <details class="sidebar-group" data-sidebar-group @if (request()->routeIs(strtolower($audience).'.attendance.*', strtolower($audience).'.gym-occupancy.*', strtolower($audience).'.operating-schedules.*') || ($audience === 'Admin' && request()->routeIs('admin.gym-closures.*'))) open @endif>
+    <details class="sidebar-group" data-sidebar-group @if (request()->routeIs(strtolower($audience).'.attendance.*', strtolower($audience).'.operating-schedules.*') || ($audience === 'Admin' && request()->routeIs('admin.gym-closures.*'))) open @endif>
         <summary><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3 4 13l7 1 1 7 10-10-7-1z"/></svg><span>Gym operations</span></summary>
         <div class="sidebar-group-links">
             <a href="{{ route(strtolower($audience).'.attendance.index') }}" @if (request()->routeIs(strtolower($audience).'.attendance.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M8 9h8M8 13l2 2 4-4"/></svg><span>Attendance</span></a>
-            <a href="{{ route(strtolower($audience).'.gym-occupancy.index') }}" @if (request()->routeIs(strtolower($audience).'.gym-occupancy.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M9 16v-4m5 4V7m5 9v-6"/></svg><span>Gym Occupancy</span></a>
             <a href="{{ route(strtolower($audience).'.operating-schedules.index') }}" @if (request()->routeIs(strtolower($audience).'.operating-schedules.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg><span>Operating schedule</span></a>
         @if ($audience === 'Admin')
             <a href="{{ route('admin.gym-closures.index') }}" @if (request()->routeIs('admin.gym-closures.*')) aria-current="page" @endif><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h5"/></svg><span>Gym closures</span></a>

@@ -27,10 +27,22 @@ class GymInformationController extends Controller
             'gym_maps_url' => ['required', 'url', 'max:1000'],
         ]);
         DB::transaction(function () use ($request, $data): void {
+            $labels = [
+                'gym_address' => 'Gym address',
+                'gym_phone' => 'Gym phone',
+                'gym_email' => 'Gym email',
+                'gym_maps_url' => 'Maps link',
+            ];
+            $changes = [];
             foreach ($data as $key => $value) {
-                SystemSetting::query()->updateOrCreate(['setting_key' => $key], ['setting_value' => trim($value), 'updated_by' => $request->user()->user_id, 'updated_at' => now()]);
+                $setting = SystemSetting::query()->updateOrCreate(['setting_key' => $key], ['setting_value' => trim($value), 'updated_by' => $request->user()->user_id, 'updated_at' => now()]);
+                if ($setting->wasRecentlyCreated || $setting->wasChanged('setting_value')) {
+                    $changes[$labels[$key]] = $setting->setting_value;
+                }
             }
-            ActivityLog::record($request, 'Gym information updated', 'Gym settings');
+            if ($changes !== []) {
+                ActivityLog::record($request, 'Gym information updated', 'Gym settings', ActivityLog::details($changes));
+            }
         });
         return back()->with('status', 'Gym information updated successfully.');
     }

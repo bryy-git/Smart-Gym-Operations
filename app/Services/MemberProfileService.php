@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ActivityLog;
 use App\Models\Member;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -9,13 +10,13 @@ use Illuminate\Support\Facades\DB;
 class MemberProfileService
 {
     /**
-     * Persist the profile atomically and report whether its details changed.
+     * Persist the profile atomically and return the saved values of the changed fields.
      *
      * @param array<string, mixed> $validated
      */
-    public function update(User $user, ?Member $member, array $validated): bool
+    public function update(User $user, ?Member $member, array $validated): array
     {
-        return DB::transaction(function () use ($user, $member, $validated): bool {
+        return DB::transaction(function () use ($user, $member, $validated): array {
             $lockedUser = User::query()
                 ->whereKey($user->user_id)
                 ->lockForUpdate()
@@ -25,10 +26,10 @@ class MemberProfileService
             $lockedUser->last_name = $validated['last_name'];
             $lockedUser->email = trim($validated['email']);
             $lockedUser->save();
-            $userChanged = $lockedUser->wasChanged(['first_name', 'last_name', 'email']);
+            $changes = ActivityLog::changedFields($lockedUser, ['first_name' => 'First name', 'last_name' => 'Last name', 'email' => 'Email']);
 
             if ($member === null) {
-                return $userChanged;
+                return $changes;
             }
 
             $lockedMember = Member::query()
@@ -43,7 +44,11 @@ class MemberProfileService
             $lockedMember->date_of_birth = $validated['date_of_birth'] ?? null;
             $lockedMember->save();
 
-            return $userChanged || $lockedMember->wasChanged(['first_name', 'last_name', 'phone', 'date_of_birth']);
+            return [
+                ...$changes,
+                ...ActivityLog::changedFields($lockedMember, ['first_name' => 'First name', 'last_name' => 'Last name', 'phone' => 'Phone']),
+                ...($lockedMember->wasChanged('date_of_birth') ? ['Date of birth' => $lockedMember->date_of_birth?->toDateString()] : []),
+            ];
         });
     }
 

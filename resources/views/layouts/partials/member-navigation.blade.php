@@ -4,7 +4,6 @@
         ['My Membership', 'member.memberships.index', 'member.memberships.*', 'M5 5h14v14H5zM8 9h8M8 13h6'],
         ['Requests', 'member.membership-requests.index', 'member.membership-requests.*', 'M6 3h9l3 3v15H6zM9 12h6M9 16h4'],
         ['Attendance', 'member.attendance.index', 'member.attendance.*', 'M5 4h14v17H5zM8 9h8M8 13l2 2 4-4'],
-        ['Gym Occupancy', 'member.gym-occupancy.index', 'member.gym-occupancy.*', 'M4 4v16h16M9 16v-4m5 4V7m5 9v-6'],
         ['Gym Hours', 'member.operating-schedules.index', 'member.operating-schedules.*', 'M20 12a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM12 7v5l3 2'],
         ['Payments', 'member.payments.index', 'member.payments.*', 'M3 5h18v14H3zM3 10h18M7 15h4'],
         ['My Concerns', 'member.concerns.index', 'member.concerns.*', 'M4 5h16v11H9l-5 4V5zM8 9h8M8 12h5'],

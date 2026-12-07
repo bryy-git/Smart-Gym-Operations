@@ -16,11 +16,14 @@
         @if ($member->member_status !== 'Active' || $user->account_status !== 'Active')
             <a class="button success" href="{{ route($routePrefix.'members.status.confirm', [$member, 'Active']) }}">Reactivate</a>
         @endif
-        @if ($routePrefix === 'admin.')
+        @if ($routePrefix === 'admin.' && ! $deletionBlocked)
             <a class="button danger" href="{{ route('admin.members.delete.confirm', $member) }}">Delete member</a>
         @endif
     </div>
 </div>
+@if ($deletionBlocked && ! session('error'))
+    <p class="warning">{{ $deletionBlockedMessage }}</p>
+@endif
 @if ($statusesMismatch)
     <div class="warning" role="alert">
         Member and user account statuses do not match. Review both values before changing status.

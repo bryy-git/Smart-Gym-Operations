@@ -17,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 
 class MemberManagementController extends Controller
 {
+    private const ACTIVE_MEMBERSHIP_DELETE_MESSAGE = 'This member cannot be deleted while their membership is active. You can deactivate their account.';
+
     public function index(Request $request): View
     {
         $validated = $request->validate([
@@ -24,7 +26,11 @@ class MemberManagementController extends Controller
             'status' => ['nullable', Rule::in(['Active', 'Inactive'])],
         ]);
 
+        $routePrefix = $this->routePrefix($request);
         $query = Member::query()->with('user');
+        if ($routePrefix === 'admin.') {
+            $query->withExists('activeMemberships');
+        }
 
         if (! empty($validated['search'])) {
             $term = mb_strtolower($validated['search']);
@@ -52,7 +58,7 @@ class MemberManagementController extends Controller
 
         return view('members.index', [
             'layout' => $this->layout($request),
-            'routePrefix' => $this->routePrefix($request),
+            'routePrefix' => $routePrefix,
             'members' => $members,
             'totalMemberCount' => Member::query()->count(),
             'activeMemberCount' => Member::query()->where('member_status', 'Active')->count(),
@@ -108,7 +114,12 @@ class MemberManagementController extends Controller
             ]);
             $member->rfid_uid = $rfidUid;
             $this->saveMember($member);
-            ActivityLog::record($request, 'Member created', 'Member', $member);
+            ActivityLog::record($request, 'Member created', 'Member', ActivityLog::details([
+                'Member' => trim($member->first_name.' '.$member->last_name),
+                'Membership account' => $member->member_status,
+                'Sign-in' => $user->account_status,
+                ...($rfidUid !== null ? ['Scan card' => 'Assigned'] : []),
+            ]), $member);
 
             return $member;
         });
@@ -120,15 +131,19 @@ class MemberManagementController extends Controller
 
     public function show(Request $request, Member $member): View
     {
+        $routePrefix = $this->routePrefix($request);
         $member->load('user');
+        $deletionBlocked = $routePrefix === 'admin.' && $member->activeMemberships()->exists();
 
         return view('members.show', [
             'layout' => $this->layout($request),
-            'routePrefix' => $this->routePrefix($request),
+            'routePrefix' => $routePrefix,
             'member' => $member,
             'user' => $member->user,
             'memberships' => $member->memberships()->with('plan')->orderByDesc('start_date')->orderByDesc('membership_id')->get(),
             'statusesMismatch' => $this->statusesMismatch($member),
+            'deletionBlocked' => $deletionBlocked,
+            'deletionBlockedMessage' => self::ACTIVE_MEMBERSHIP_DELETE_MESSAGE,
         ]);
     }
 
@@ -189,7 +204,13 @@ class MemberManagementController extends Controller
             }
             $this->saveMember($lockedMember);
             if ($lockedMember->wasChanged(['first_name', 'last_name', 'phone', 'date_of_birth', 'rfid_uid']) || $user->wasChanged('email')) {
-                ActivityLog::record($request, 'Member details updated', 'Member', $lockedMember);
+                ActivityLog::record($request, 'Member details updated', 'Member', ActivityLog::details([
+                    'Member' => trim($lockedMember->first_name.' '.$lockedMember->last_name),
+                    ...ActivityLog::changedFields($lockedMember, ['phone' => 'Phone']),
+                    ...ActivityLog::changedFields($user, ['email' => 'Email']),
+                    ...($lockedMember->wasChanged('date_of_birth') ? ['Date of birth' => $lockedMember->date_of_birth?->toDateString()] : []),
+                    ...($lockedMember->wasChanged('rfid_uid') ? ['Scan card' => $lockedMember->rfid_uid === null ? 'Removed' : 'Assigned'] : []),
+                ]), $lockedMember);
             }
         });
 
@@ -214,8 +235,13 @@ class MemberManagementController extends Controller
         ]);
     }
 
-    public function confirmDelete(Member $member): View
+    public function confirmDelete(Member $member): View|RedirectResponse
     {
+        if ($member->activeMemberships()->exists()) {
+            return redirect()->route('admin.members.show', $member)
+                ->with('error', self::ACTIVE_MEMBERSHIP_DELETE_MESSAGE);
+        }
+
         return view('members.delete-confirmation', ['member' => $member->load('user')]);
     }
 
@@ -227,10 +253,14 @@ class MemberManagementController extends Controller
             'confirm_member_deletion.*' => 'Confirm that you want to permanently delete this member.',
         ]);
 
-        DB::transaction(function () use ($request, $member): void {
+        $deleted = DB::transaction(function () use ($request, $member): bool {
             $member = Member::query()->whereKey($member->getKey())->lockForUpdate()->firstOrFail();
             $user = $member->user()->lockForUpdate()->firstOrFail();
             abort_unless($user->role === 'Member', 409);
+
+            if ($member->activeMemberships()->lockForUpdate()->exists()) {
+                return false;
+            }
 
             $memberId = $member->getKey();
             $membershipIds = $member->memberships()->select('membership_id');
@@ -246,8 +276,16 @@ class MemberManagementController extends Controller
 
             $member->delete();
             $user->delete();
-            ActivityLog::record($request, 'Member permanently deleted', 'Member', $member);
+            $name = trim($member->first_name.' '.$member->last_name);
+            ActivityLog::record($request, 'Member permanently deleted', 'Member', "{$name}'s member profile and sign-in account were permanently deleted.", $member);
+
+            return true;
         }, 3);
+
+        if (! $deleted) {
+            return redirect()->route('admin.members.show', $member, 303)
+                ->with('error', self::ACTIVE_MEMBERSHIP_DELETE_MESSAGE);
+        }
 
         return redirect()->route('admin.members.index', status: 303)
             ->with('success', 'Member permanently deleted.');
@@ -260,7 +298,10 @@ class MemberManagementController extends Controller
             $member->rfid_uid = $uid;
             $this->saveMember($member);
             if ($member->wasChanged('rfid_uid')) {
-                ActivityLog::record($request, $uid === null ? 'RFID card removed' : 'RFID card assigned', 'Member', $member);
+                ActivityLog::record($request, $uid === null ? 'RFID card removed' : 'RFID card assigned', 'Member', ActivityLog::details([
+                    'Member' => trim($member->first_name.' '.$member->last_name),
+                    'Scan card' => $uid === null ? 'Removed' : 'Assigned',
+                ]), $member);
             }
         });
 
@@ -334,7 +375,11 @@ class MemberManagementController extends Controller
             $lockedMember->save();
             $user->save();
             if ($lockedMember->wasChanged('member_status') || $user->wasChanged('account_status')) {
-                ActivityLog::record($request, 'Member marked '.$targetStatus, 'Member', $lockedMember);
+                ActivityLog::record($request, 'Member marked '.$targetStatus, 'Member', ActivityLog::details([
+                    'Member' => trim($lockedMember->first_name.' '.$lockedMember->last_name),
+                    'Member status' => $lockedMember->member_status,
+                    'Sign-in' => $user->account_status,
+                ]), $lockedMember);
             }
         });
 

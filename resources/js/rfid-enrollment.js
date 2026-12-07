@@ -1,121 +1,82 @@
-const uidLine = /^(?:(?:ENTRY|EXIT) )?UID:\s*([A-F\d:]+)$/i;
-const validUid = /^(?:[A-F\d]{8}|[A-F\d]{14}|[A-F\d]{20})$/i;
+const pause = () => new Promise((resolve) => setTimeout(resolve, 650));
 
 document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-scan-rfid]');
-    if (!button) {
-        return;
-    }
+    if (!button) return;
 
     const enrollment = button.closest('[data-rfid-enrollment]');
+    const form = button.closest('form');
     const input = enrollment.querySelector('[name=rfid_uid]');
-    const feedback = enrollment.querySelector('[data-rfid-feedback], #rfid-feedback');
+    const feedback = enrollment.querySelector('[role=status]');
     const dialog = enrollment.closest('dialog');
-    if (!navigator.serial) {
-        feedback.textContent = 'Open this page in desktop Chrome on localhost or HTTPS to scan by USB.';
-        return;
-    }
+    const headers = {
+        Accept: 'application/json',
+        'X-CSRF-TOKEN': form.querySelector('[name=_token]').value,
+    };
+    let stopped = false;
+    let scanUrl;
+    let captured = false;
 
-    let port;
-    let reader;
-    let writer;
-    let timeout;
-    let probe;
-    let opened = false;
-    let timedOut = false;
-    let cancelled = false;
-    const stopReading = () => {
-        clearInterval(probe);
-        return reader?.cancel().catch(() => {});
+    const cancelPending = () => {
+        if (scanUrl && !captured) {
+            fetch(scanUrl, { method: 'DELETE', headers, keepalive: true }).catch(() => {});
+            scanUrl = undefined;
+        }
     };
-    const cancelScan = () => {
-        cancelled = true;
-        stopReading();
+    const stop = () => {
+        stopped = true;
+        button.disabled = false;
+        feedback.textContent = 'Scan cancelled.';
+        cancelPending();
     };
+
     button.disabled = true;
-    dialog?.addEventListener('close', cancelScan);
-    document.addEventListener('turbo:before-cache', cancelScan);
+    feedback.textContent = 'Starting RFID scan…';
+    dialog?.addEventListener('close', stop);
+    document.addEventListener('turbo:before-cache', stop);
+    window.addEventListener('pagehide', stop);
 
     try {
-        port = await navigator.serial.requestPort();
-        if (cancelled) return;
-        await port.open({ baudRate: 115200 });
-        opened = true;
-        if (cancelled || !enrollment.isConnected) {
+        const started = await fetch(enrollment.dataset.enrollmentUrl, {
+            method: 'POST', headers, signal: AbortSignal.timeout(6000),
+        });
+        if (!started.ok) {
+            if (!stopped) {
+                feedback.textContent = started.status === 409
+                    ? 'Another card scan is in progress. Try again shortly.'
+                    : 'Unable to start the scan. Refresh the page and try again.';
+            }
             return;
         }
+        ({ url: scanUrl } = await started.json());
+        if (!stopped) feedback.textContent = 'Tap the unassigned card on either RFID reader now.';
 
-        reader = port.readable.getReader();
-        writer = port.writable.getWriter();
-        const decoder = new TextDecoder();
-        const encoder = new TextEncoder();
-        let pending = '';
-        let ready = false;
-        feedback.textContent = 'Preparing the RFID reader…';
-        const timeOut = () => {
-            timedOut = true;
-            stopReading();
-        };
-        probe = setInterval(() => writer.write(encoder.encode('E')).catch(stopReading), 500);
-        timeout = setTimeout(timeOut, 8000);
+        const deadline = Date.now() + 28000;
+        while (!stopped && Date.now() < deadline) {
+            await pause();
+            if (stopped) return;
 
-        while (true) {
-            const { done, value } = await reader.read();
-            if (cancelled) {
-                feedback.textContent = 'Scan cancelled. Scan again or enter the card UID.';
-                break;
+            const response = await fetch(scanUrl, { headers, signal: AbortSignal.timeout(6000) });
+            if (!response.ok) throw new Error('Unable to check scan');
+            const result = await response.json();
+            if (stopped) return;
+
+            if (result.status === 'captured') {
+                captured = true;
+                input.value = result.uid;
+                feedback.textContent = 'Card scanned. Save the form to assign it.';
+                return;
             }
-            if (done) {
-                if (!timedOut) {
-                    feedback.textContent = 'Reader disconnected. Reconnect the ESP32 and try again.';
-                } else {
-                    feedback.textContent = ready
-                        ? 'No card detected. Try scanning again.'
-                        : 'The ESP32 did not respond. Select its USB port and try again.';
-                }
-                break;
-            }
-            const lines = (pending + decoder.decode(value, { stream: true })).split('\n');
-            pending = lines.pop().slice(-256);
-            for (const line of lines) {
-                if (!ready && line.trim() === 'RFID enrollment ready.') {
-                    ready = true;
-                    clearInterval(probe);
-                    clearTimeout(timeout);
-                    timeout = setTimeout(timeOut, 20000);
-                    feedback.textContent = 'Tap the card on either RFID reader.';
-                    continue;
-                }
-                if (!ready) {
-                    continue;
-                }
-                const uid = line.trim().match(uidLine)?.[1].replaceAll(':', '').toUpperCase();
-                if (uid && validUid.test(uid)) {
-                    input.value = uid;
-                    feedback.textContent = input.readOnly
-                        ? 'Card added. It will be registered when you create the member.'
-                        : 'Card scanned. Submit the form to assign it.';
-                    return;
-                }
-            }
+            if (result.status === 'expired') break;
         }
-    } catch (error) {
-        if (!cancelled) feedback.textContent = error.name === 'NotFoundError'
-            ? 'No serial port selected. Try scanning again.'
-            : 'Could not read the ESP32. Close the PlatformIO Monitor and try again.';
+        if (!stopped) feedback.textContent = 'No card received. Check the ESP32 Wi-Fi and try again.';
+    } catch {
+        if (!stopped) feedback.textContent = 'Unable to check the scan. Check your connection and try again.';
     } finally {
-        clearInterval(probe);
-        clearTimeout(timeout);
-        dialog?.removeEventListener('close', cancelScan);
-        document.removeEventListener('turbo:before-cache', cancelScan);
-        reader?.releaseLock();
-        if (writer) {
-            await writer.write(new Uint8Array([65])).catch(() => {}); // Resume attendance scans.
-            writer.releaseLock();
-        }
-        if (opened) {
-            await port.close().catch(() => {});
-        }
+        dialog?.removeEventListener('close', stop);
+        document.removeEventListener('turbo:before-cache', stop);
+        window.removeEventListener('pagehide', stop);
         button.disabled = false;
+        cancelPending();
     }
 });

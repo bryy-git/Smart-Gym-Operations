@@ -118,7 +118,7 @@
                                     @if ($canReactivate)
                                         <a href="{{ route($routePrefix.'members.status.confirm', [$member, 'Active']) }}" aria-label="Reactivate {{ $name }}">Reactivate</a>
                                     @endif
-                                    @if ($routePrefix === 'admin.')
+                                    @if ($routePrefix === 'admin.' && ! $member->active_memberships_exists)
                                         <a class="member-delete-link" href="{{ route('admin.members.delete.confirm', $member) }}" aria-label="Delete {{ $name }}">Delete</a>
                                     @endif
                                 </div>

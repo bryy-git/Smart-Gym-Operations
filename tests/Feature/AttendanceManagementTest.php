@@ -181,7 +181,63 @@ class AttendanceManagementTest extends BaseTestCase
         $this->put(route('admin.settings.team-access.update', $doorAdmin), $account + [
             'account_status' => 'Disabled', 'rfid_uid' => 'DAE47183',
         ])->assertSessionHasNoErrors();
-        $this->postJson('/api/rfid/scans', ['reader' => 'ENTRY', 'uid' => 'DAE47183'])->assertNotFound();
+        foreach (['ENTRY', 'EXIT'] as $reader) {
+            $this->postJson('/api/rfid/scans', ['reader' => $reader, 'uid' => 'DAE47183'])
+                ->assertForbidden()->assertHeader('X-RFID-Result', 'account_deactivated');
+        }
+    }
+
+    public function test_wireless_enrollment_returns_one_card_to_its_requester_without_recording_attendance(): void
+    {
+        Carbon::setTestNow(Carbon::parse('2026-11-28 10:00', 'Asia/Manila'));
+        config(['rfid.device_token' => 'test-device-token']);
+        $admin = $this->makeUser('Admin', 'enroll-admin@example.test');
+        $staff = $this->makeUser('Staff', 'enroll-staff@example.test');
+        $user = $this->makeUser('Member', 'enroll-member@example.test');
+        $member = $this->makeMember($user);
+        $member->rfid_uid = 'AA467283';
+        $member->save();
+        OperatingSchedule::query()->create([
+            'day_of_week' => 6, 'opening_time' => '08:00:00', 'closing_time' => '22:00:00', 'is_open' => true,
+        ]);
+        $adminStart = route('admin.rfid-enrollments.store');
+        $staffStart = route('staff.rfid-enrollments.store');
+        $payload = ['reader' => 'ENTRY', 'uid' => '99913F14'];
+        $device = ['Authorization' => 'Bearer test-device-token'];
+
+        $this->postJson($adminStart)->assertUnauthorized();
+        $this->actingAs($user)->postJson($staffStart)->assertForbidden();
+
+        $url = $this->actingAs($admin)->postJson($adminStart)->assertCreated()->json('url');
+        $this->getJson($url)->assertOk()->assertExactJson(['status' => 'waiting']);
+        $this->actingAs($staff)->postJson($staffStart)->assertConflict();
+        $staffUrl = str_replace('/admin/', '/staff/', $url);
+        $this->getJson($staffUrl)->assertNotFound();
+        $this->deleteJson($staffUrl)->assertNoContent();
+
+        $this->postJson('/api/rfid/scans', $payload)->assertUnauthorized();
+        $this->postJson('/api/rfid/scans', ['reader' => 'ENTRY', 'uid' => $member->rfid_uid], $device)->assertOk();
+        $this->assertDatabaseCount('attendance', 1);
+        $this->actingAs($admin)->getJson($url)->assertOk()->assertExactJson(['status' => 'waiting']);
+
+        $this->postJson('/api/rfid/scans', $payload, $device)->assertAccepted()
+            ->assertHeader('X-RFID-Result', 'enrollment_captured');
+        $this->assertDatabaseCount('attendance', 1);
+        $this->actingAs($staff);
+        $this->getJson($staffUrl)->assertNotFound();
+        $this->actingAs($admin)->getJson($url)->assertOk()
+            ->assertExactJson(['status' => 'captured', 'uid' => '99913F14']);
+        $this->postJson('/api/rfid/scans', $payload, $device)->assertNotFound();
+
+        $nextUrl = $this->actingAs($staff)->postJson($staffStart)->assertCreated()->json('url');
+        $this->deleteJson($nextUrl)->assertNoContent();
+        $this->postJson('/api/rfid/scans', ['reader' => 'ENTRY', 'uid' => '99913F14'], $device)
+            ->assertNotFound()->assertHeader('X-RFID-Result', 'card_not_registered');
+
+        $expiring = $this->postJson($staffStart)->assertCreated()->json('url');
+        Carbon::setTestNow(now()->addSeconds(26));
+        $this->getJson($expiring)->assertOk()->assertExactJson(['status' => 'expired']);
+        $this->postJson($staffStart)->assertCreated();
     }
 
     public function test_rfid_entry_and_exit_record_one_visit_for_a_registered_card(): void
@@ -216,6 +272,14 @@ class AttendanceManagementTest extends BaseTestCase
         $this->postJson('/api/rfid/scans', ['reader' => 'ENTRY', 'uid' => $expired->rfid_uid])
             ->assertUnprocessable()
             ->assertHeader('X-RFID-Result', 'membership_expired');
+
+        $withoutMembership = $this->makeMember($this->makeUser('Member', 'no-membership-rfid@example.test'));
+        $withoutMembership->memberships()->delete();
+        $withoutMembership->rfid_uid = 'BB467283';
+        $withoutMembership->save();
+        $this->postJson('/api/rfid/scans', ['reader' => 'ENTRY', 'uid' => $withoutMembership->rfid_uid])
+            ->assertUnprocessable()
+            ->assertHeader('X-RFID-Result', 'no_active_membership');
         $this->assertDatabaseCount('attendance', 0);
 
         $this->actingAs($this->makeUser('Admin', 'attendance-admin@example.test'));
@@ -248,6 +312,9 @@ class AttendanceManagementTest extends BaseTestCase
             ->assertSee('>Open</span>', false)
             ->assertDontSee('Current occupancy');
 
+        $member->user->update(['account_status' => 'Disabled']);
+        $this->postJson('/api/rfid/scans', $entry)
+            ->assertUnprocessable()->assertHeader('X-RFID-Result', 'account_deactivated');
         $this->postJson('/api/rfid/scans', $exit)->assertOk()->assertJsonPath('attendance_id', $id);
         $this->postJson('/api/rfid/scans', $exit)->assertUnprocessable();
         $checkedOut = $this->getJson($filteredPage, ['X-Attendance-Revision' => $checkedIn->json('revision')])
@@ -291,6 +358,11 @@ class AttendanceManagementTest extends BaseTestCase
         $this->postJson('/api/rfid/scans', ['reader' => 'ENTRY', 'uid' => '99913F14'])
             ->assertNotFound()->assertHeader($header, 'OPENS AT|6:00 AM');
         $this->assertDatabaseCount('attendance', 0);
+
+        $member->user->update(['account_status' => 'Disabled']);
+        $this->postJson('/api/rfid/scans', $entry)->assertUnprocessable()
+            ->assertHeader('X-RFID-Result', 'account_deactivated')->assertHeader($header, 'OPENS AT|6:00 AM');
+        $member->user->update(['account_status' => 'Active']);
 
         Carbon::setTestNow(Carbon::parse('2026-11-27 22:00:00', 'UTC'));
         $this->getJson('/api/rfid/health')->assertOk()->assertHeader($header, 'OPEN');
@@ -385,9 +457,9 @@ class AttendanceManagementTest extends BaseTestCase
         $this->get(route('member.activity-logs.index'))->assertOk()
             ->assertSeeTextInOrder([
                 'Checked out',
-                'You recorded the end of your gym visit.',
+                'Checked out at Apr 15, 2026 5:05 PM PHT.',
                 'Checked in',
-                'You recorded your arrival at the gym.',
+                'Checked in at: Apr 15, 2026 5:00 PM PHT',
             ])
             ->assertSeeText('Apr 15, 2026 5:05 PM')
             ->assertViewHas('activities', fn ($activities) => $activities->total() === 2);

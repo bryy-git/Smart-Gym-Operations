@@ -82,7 +82,9 @@ class OperatingScheduleController extends Controller
                 'updated_by' => $request->user()->user_id,
                 'updated_at' => now(),
             ]);
-            ActivityLog::record($request, 'Operating interval added', 'Operating schedule', $schedule);
+            ActivityLog::record($request, 'Operating interval added', 'Operating schedule', $this->describeHours(
+                self::DAY_NAMES[$dayOfWeek], $schedule->is_open, $schedule->opening_time, $schedule->closing_time,
+            ), $schedule);
         });
 
         return redirect()
@@ -98,7 +100,8 @@ class OperatingScheduleController extends Controller
             'is_open' => ['nullable', 'boolean'],
             'closed' => ['nullable', 'boolean'],
         ]);
-        DB::transaction(function () use ($validated, $request): void {
+        $isOpen = ! $request->boolean('closed');
+        DB::transaction(function () use ($validated, $request, $isOpen): void {
             foreach (range(1, 5) as $day) {
                 $schedule = OperatingSchedule::query()->where('day_of_week', $day)->orderBy('schedule_id')->first();
                 if (! $schedule) {
@@ -106,13 +109,15 @@ class OperatingScheduleController extends Controller
                 }
                 $schedule->opening_time = $validated['opening_time'];
                 $schedule->closing_time = $validated['closing_time'];
-                $schedule->is_open = ! $request->boolean('closed');
+                $schedule->is_open = $isOpen;
                 $schedule->updated_by = $request->user()->user_id;
                 $schedule->updated_at = now();
                 $schedule->save();
                 OperatingSchedule::query()->where('day_of_week', $day)->where('schedule_id', '<>', $schedule->schedule_id)->update(['is_open' => false]);
             }
-            ActivityLog::record($request, 'Weekday schedule updated', 'Operating schedule');
+            ActivityLog::record($request, 'Weekday schedule updated', 'Operating schedule', $this->describeHours(
+                'Monday to Friday', $isOpen, $validated['opening_time'], $validated['closing_time'],
+            ));
         });
         return redirect()->route('admin.operating-schedules.index')->with('success', 'Monday to Friday schedule updated.');
     }
@@ -147,7 +152,9 @@ class OperatingScheduleController extends Controller
             $lockedSchedule->updated_by = $request->user()->user_id;
             $lockedSchedule->updated_at = now();
             $lockedSchedule->save();
-            ActivityLog::record($request, 'Operating interval updated', 'Operating schedule', $lockedSchedule);
+            ActivityLog::record($request, 'Operating interval updated', 'Operating schedule', $this->describeHours(
+                self::DAY_NAMES[$lockedSchedule->day_of_week], $lockedSchedule->is_open, $lockedSchedule->opening_time, $lockedSchedule->closing_time,
+            ), $lockedSchedule);
         });
 
         return redirect()
@@ -169,7 +176,8 @@ class OperatingScheduleController extends Controller
                 $schedule->save();
             }
             if ($daySchedules->isNotEmpty()) {
-                ActivityLog::record($request, self::DAY_NAMES[$dayOfWeek].' marked closed', 'Operating schedule');
+                $day = self::DAY_NAMES[$dayOfWeek];
+                ActivityLog::record($request, $day.' marked closed', 'Operating schedule', "All {$day} time slots were set to closed.");
             }
         });
 
@@ -206,7 +214,7 @@ class OperatingScheduleController extends Controller
                 'closure_status' => $this->closureStatus($validated['start_datetime'], $validated['end_datetime']),
                 'created_by' => $request->user()->user_id,
             ]);
-            ActivityLog::record($request, 'Closure announcement created', 'Gym closure', $closure);
+            ActivityLog::record($request, 'Closure announcement created', 'Gym closure', $this->describeClosure($closure), $closure);
         });
 
         return redirect()
@@ -229,12 +237,33 @@ class OperatingScheduleController extends Controller
                 ...$validated,
                 'closure_status' => $this->closureStatus($validated['start_datetime'], $validated['end_datetime']),
             ]);
-            ActivityLog::record($request, 'Closure announcement updated', 'Gym closure', $closure);
+            ActivityLog::record($request, 'Closure announcement updated', 'Gym closure', $this->describeClosure($closure), $closure);
         });
 
         return redirect()
             ->route('admin.gym-closures.index')
             ->with('success', 'Closure announcement updated.');
+    }
+
+    private function describeHours(string $day, bool $isOpen, string $openingTime, string $closingTime): string
+    {
+        $opens = Carbon::parse($openingTime)->format('g:i A');
+        $closes = Carbon::parse($closingTime)->format('g:i A');
+
+        return $isOpen
+            ? "{$day}: {$opens} to {$closes} PHT"
+            : "{$day}: Closed (saved hours: {$opens} to {$closes} PHT)";
+    }
+
+    private function describeClosure(GymClosure $closure): string
+    {
+        return ActivityLog::details([
+            'Announcement' => $closure->title,
+            'Starts' => $closure->start_datetime->format('M j, Y g:i A'),
+            'Ends' => $closure->end_datetime->format('M j, Y g:i A'),
+            'Status' => $closure->closure_status,
+            ...($closure->reason !== null || $closure->wasChanged('reason') ? ['Reason' => $closure->reason] : []),
+        ]);
     }
 
     private function lockDaySchedules(int $dayOfWeek): EloquentCollection

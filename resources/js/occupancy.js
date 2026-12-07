@@ -1,5 +1,6 @@
 export const initializeOccupancy = (signal) => {
     document.querySelectorAll('[data-gym-occupancy]').forEach((root) => initializeGymOccupancy(root, signal));
+    document.querySelectorAll('[data-gym-heatmap]').forEach((root) => initializeHeatmap(root, signal));
 };
 
 const number = new Intl.NumberFormat('en-PH', { maximumFractionDigits: 4 });
@@ -10,6 +11,101 @@ const countLabel = (value) => value === null || value === undefined ? '–' : nu
 const statusLabels = {
     quiet: 'Not busy', moderate: 'Moderately busy', busy: 'Very busy', full: 'Full',
     over: 'Over capacity', unconfigured: 'Capacity unavailable',
+};
+
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const historyDate = new Intl.DateTimeFormat('en-PH', {
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+});
+const hourLabel = (hour) => `${hour % 12 || 12} ${hour < 12 ? 'AM' : 'PM'}`;
+
+const renderHeatmap = (grid, hours, heatmap) => {
+    const highestCount = Math.round(Math.max(0, ...heatmap.flatMap(({ cells }) => cells.map(({ average }) => average ?? 0))));
+    const header = grid.querySelector('thead tr');
+    const body = grid.querySelector('tbody');
+
+    for (const { hour } of hours) {
+        const heading = document.createElement('th');
+        heading.scope = 'col';
+        heading.textContent = hourLabel(hour);
+        header.append(heading);
+    }
+
+    for (const { weekday, cells } of heatmap) {
+        const row = body.insertRow();
+        const day = document.createElement('th');
+        day.scope = 'row';
+        day.textContent = weekdays[weekday - 1];
+        row.append(day);
+
+        for (const { average, open } of cells) {
+            const cell = row.insertCell();
+            if (average === null) {
+                cell.dataset.level = open ? 'unrecorded' : 'closed';
+                const mark = document.createElement('span');
+                mark.setAttribute('aria-hidden', 'true');
+                mark.textContent = open ? '·' : '–';
+                const label = document.createElement('span');
+                label.className = 'visually-hidden';
+                label.textContent = open ? 'No records' : 'Closed';
+                cell.append(mark, label);
+                continue;
+            }
+
+            const count = Math.round(average);
+            const ratio = highestCount > 0 ? count / highestCount : 0;
+            cell.dataset.level = ratio >= 2 / 3 ? 'high' : ratio >= 1 / 3 ? 'medium' : 'low';
+            cell.textContent = countLabel(count);
+        }
+    }
+};
+
+const initializeHeatmap = (root, signal) => {
+    const grid = root.querySelector('[data-heatmap-grid]');
+    const legend = root.querySelector('[data-heatmap-legend]');
+    const period = root.querySelector('[data-heatmap-period]');
+    const status = root.querySelector('[data-heatmap-status]');
+    const retry = root.querySelector('[data-heatmap-retry]');
+
+    const load = async () => {
+        status.hidden = false;
+        status.textContent = 'Loading attendance history…';
+        retry.disabled = true;
+
+        try {
+            const response = await fetch(root.dataset.historyUrl, {
+                headers: { Accept: 'application/json' },
+                signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+                cache: 'no-store',
+            });
+            if (!response.ok) throw new Error('Occupancy history request failed');
+            const { from, through, average, hours, heatmap } = await response.json();
+            if (signal.aborted) return;
+
+            const dateRange = historyDate.formatRange(new Date(from), new Date(through));
+            const hasHours = hours.length > 0;
+            if (hasHours) renderHeatmap(grid, hours, heatmap);
+
+            period.textContent = dateRange;
+            period.hidden = false;
+            grid.hidden = !hasHours;
+            legend.hidden = !hasHours;
+            status.textContent = '';
+            if (!hasHours) status.textContent = 'No operating hours were available for this period.';
+            else if (average === null) status.textContent = 'No attendance history is available for this period yet.';
+            status.hidden = status.textContent === '';
+            retry.hidden = true;
+        } catch {
+            if (signal.aborted) return;
+            status.textContent = 'Could not load the weekly heatmap.';
+            retry.hidden = false;
+        } finally {
+            retry.disabled = false;
+        }
+    };
+
+    retry.addEventListener('click', load, { signal });
+    load();
 };
 
 const initializeGymOccupancy = (root, signal) => {

@@ -48,6 +48,7 @@ class DashboardTest extends TestCase
             $table->string('password');
             $table->string('role', 20);
             $table->string('account_status', 20);
+            $table->string('rfid_uid', 20)->nullable()->unique();
             $table->timestamps();
         });
 
@@ -314,6 +315,37 @@ class DashboardTest extends TestCase
             ->assertSee('A test payment was recorded.');
     }
 
+    public function test_gym_information_can_open_and_submit_the_add_team_account_form(): void
+    {
+        $admin = $this->makeUser('Admin', 'team-admin@example.test');
+        $settings = route('admin.settings.gym-information.edit');
+        $create = route('admin.settings.team-access.store');
+
+        foreach ([$settings, route('admin.settings.team-access.index')] as $page) {
+            $response = $this->actingAs($admin)->get($page)->assertOk();
+            $document = new \DOMDocument;
+            $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+            $xpath = new \DOMXPath($document);
+            $this->assertSame(1, $xpath->query('//*[@data-team-access][.//button[@aria-controls="team-account-add"] and .//dialog[@id="team-account-add"]]')->length);
+        }
+
+        $this->from($settings)->post($create, ['team_action' => 'add'])->assertRedirect($settings)
+            ->assertSessionHasErrors('first_name')->assertSessionHasInput('team_action', 'add');
+        $this->withCookie(config('session.cookie'), session()->getId())
+            ->get($settings)->assertOk()->assertSee('data-team-dialog-reopen', false);
+
+        $this->from($settings)->post($create, [
+            'team_action' => 'add',
+            'first_name' => 'Front',
+            'last_name' => 'Desk',
+            'email' => 'front-desk@example.test',
+            'role' => 'Staff',
+            'password' => 'temporary-test-password',
+            'rfid_uid' => '',
+        ])->assertRedirect($settings)->assertSessionHas('status', 'Team account created.');
+        $this->get($settings)->assertOk()->assertSeeText('front-desk@example.test');
+    }
+
     public function test_admin_activity_is_recorded_and_remains_searchable_after_the_actor_is_deleted(): void
     {
         $this->travelTo(Carbon::parse('2026-12-02 16:00:00', 'UTC'));
@@ -325,7 +357,7 @@ class DashboardTest extends TestCase
         $create = route('admin.settings.team-access.store');
 
         $this->actingAs($actor)->get($teamAccess)->assertOk()
-            ->assertSee('<fieldset data-rfid-enrollment>', false)
+            ->assertSee('data-enrollment-url="'.route('admin.rfid-enrollments.store').'"', false)
             ->assertSee('id="team-rfid-add"', false)
             ->assertSee('data-scan-rfid>Add card</button>', false);
 
@@ -356,7 +388,8 @@ class DashboardTest extends TestCase
 
         $this->get(route('admin.activity-logs.index', ['search' => 'Ari Santos', 'date_from' => '2026-12-03', 'date_to' => '2026-12-03']))
             ->assertOk()->assertSeeText('Ari Santos')->assertSeeText('Team account created')->assertSeeText('Dec 3, 2026 12:00 AM')
-            ->assertViewHas('activities', fn ($activities) => $activities->total() === 1);
+            ->assertSeeText("Ari Santos's Admin account was deleted.")
+            ->assertViewHas('activities', fn ($activities) => $activities->total() === 2);
         $this->get(route('admin.activity-logs.index', ['date_to' => '2026-12-02']))
             ->assertOk()->assertSeeText('No activity matches these filters.');
         $this->actingAs($created)->get($logs)->assertForbidden();
@@ -384,12 +417,13 @@ class DashboardTest extends TestCase
 
         $this->actingAs($admin)->get(route('admin.activity-logs.index', ['search' => 'opening hours']))
             ->assertOk()
-            ->assertSeeTextInOrder(['Gym opening hours added', 'A new opening and closing time was added to the gym schedule.', 'Gym hours #42'])
+            ->assertSeeTextInOrder(['What happened', 'Description', 'Who did it', 'Gym opening hours added', 'A new opening and closing time was added to the gym schedule.'])
+            ->assertDontSeeText('Gym hours #42')
             ->assertDontSeeText('Payment recorded');
         $this->get(route('admin.activity-logs.index', ['search' => 'Gym hours']))
-            ->assertOk()->assertSeeText('Gym hours #42')->assertDontSeeText('Payment recorded');
+            ->assertOk()->assertSeeText('Gym opening hours added')->assertDontSeeText('Payment recorded');
         $this->get(route('admin.activity-logs.index', ['search' => '#42', 'record_type' => 'Operating schedule']))
-            ->assertOk()->assertSeeText('Gym hours #42')->assertDontSeeText('Payment recorded')
+            ->assertOk()->assertSeeText('Gym opening hours added')->assertDontSeeText('Payment recorded')
             ->assertViewHas('activities', fn ($activities) => $activities->total() === 1);
     }
 
@@ -871,9 +905,13 @@ class DashboardTest extends TestCase
 
         $this->getJson(route('member.gym-occupancy.live'))->assertUnauthorized();
         $this->actingAs($admin)->get(route('admin.dashboard'))
-            ->assertOk()->assertSee(route('admin.gym-occupancy.index'))->assertSee('data-gym-metric="occupancy">2', false)
+            ->assertOk()->assertDontSee('href="'.route('admin.gym-occupancy.index').'"', false)
+            ->assertSee('data-gym-metric="occupancy">2', false)
+            ->assertDontSee('Weekly Crowd Heatmap')
             ->assertDontSee('View full analytics');
-        $this->get(route('admin.gym-occupancy.index'))->assertOk()->assertSee('Manage capacity');
+        $this->get(route('admin.gym-occupancy.index'))->assertOk()->assertSee('Weekly Crowd Heatmap')
+            ->assertSee('data-history-url="'.route('admin.gym-occupancy.history', ['days' => 30]).'"', false)
+            ->assertSee('Manage capacity');
         $this->getJson(route('member.gym-occupancy.live'))->assertForbidden();
         $snapshot = $this->getJson(route('admin.gym-occupancy.live', ['trend' => 1]))
             ->assertOk()->assertJsonPath('occupancy', 2)->assertJsonPath('percentage', 200)
@@ -886,9 +924,18 @@ class DashboardTest extends TestCase
         $this->assertContains([Carbon::parse('2026-04-15 09:15', 'Asia/Manila')->timestamp, 2], $points);
         $this->assertSame(now()->timestamp, max(array_column($points, 0)));
 
-        $this->actingAs($staff)->get(route('staff.gym-occupancy.index'))->assertOk();
-        $this->actingAs($user)->get(route('member.gym-occupancy.index'))
-            ->assertOk()->assertSee('Current occupancy')->assertDontSee('Today’s occupancy by hour')
+        $this->actingAs($staff)->get(route('staff.dashboard'))
+            ->assertOk()->assertDontSee('href="'.route('staff.gym-occupancy.index').'"', false)
+            ->assertSee('data-gym-metric="occupancy">2', false);
+        $this->get(route('staff.gym-occupancy.index'))->assertOk()->assertSee('Weekly Crowd Heatmap')
+            ->assertSee('data-history-url="'.route('staff.gym-occupancy.history', ['days' => 30]).'"', false);
+        $this->actingAs($user)->get(route('member.dashboard'))
+            ->assertOk()->assertDontSee('href="'.route('member.gym-occupancy.index').'"', false)
+            ->assertSee('data-gym-metric="occupancy">2', false);
+        $this->get(route('member.gym-occupancy.index'))
+            ->assertOk()->assertSee('Current occupancy')->assertDontSee('gym-weekly-chart', false)->assertDontSee('Today’s occupancy by hour')
+            ->assertSee('Weekly Crowd Heatmap')
+            ->assertSee('data-history-url="'.route('member.gym-occupancy.history', ['days' => 30]).'"', false)
             ->assertDontSee('Occupancy history')
             ->assertDontSee('Historical occupancy trend')->assertDontSee('Weekly occupancy patterns')
             ->assertDontSee('Recommended visit time')->assertDontSee('Manage capacity');

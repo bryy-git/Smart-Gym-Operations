@@ -91,7 +91,13 @@ class MembershipPlanController extends Controller
 
         DB::transaction(function () use ($request, $validated): void {
             $plan = MembershipPlan::create([...$validated, 'plan_status' => 'Active']);
-            ActivityLog::record($request, 'Membership plan created', 'Membership plan', $plan);
+            ActivityLog::record($request, 'Membership plan created', 'Membership plan', ActivityLog::details([
+                'Plan' => $plan->plan_name,
+                'Duration' => $plan->duration_days.' days',
+                'Price' => '₱'.number_format((float) $plan->price, 2),
+                'Status' => $plan->plan_status,
+                ...($plan->description !== null ? ['Plan description' => $plan->description] : []),
+            ]), $plan);
         });
 
         return redirect()
@@ -142,7 +148,12 @@ class MembershipPlanController extends Controller
 
             $lockedPlan->update($validated);
             if ($lockedPlan->wasChanged(['plan_name', 'duration_days', 'price', 'description'])) {
-                ActivityLog::record($request, 'Membership plan updated', 'Membership plan', $lockedPlan);
+                ActivityLog::record($request, 'Membership plan updated', 'Membership plan', ActivityLog::details([
+                    'Plan' => $lockedPlan->plan_name,
+                    ...($lockedPlan->wasChanged('duration_days') ? ['Duration' => $lockedPlan->duration_days.' days'] : []),
+                    ...($lockedPlan->wasChanged('price') ? ['Price' => '₱'.number_format((float) $lockedPlan->price, 2)] : []),
+                    ...ActivityLog::changedFields($lockedPlan, ['description' => 'Plan description']),
+                ]), $lockedPlan);
             }
         });
 
@@ -161,7 +172,10 @@ class MembershipPlanController extends Controller
             $plan->plan_status = $validated['plan_status'];
             $plan->save();
             if ($plan->wasChanged('plan_status')) {
-                ActivityLog::record($request, 'Membership plan marked '.$plan->plan_status, 'Membership plan', $plan);
+                ActivityLog::record($request, 'Membership plan marked '.$plan->plan_status, 'Membership plan', ActivityLog::details([
+                    'Plan' => $plan->plan_name,
+                    'Status' => $plan->plan_status,
+                ]), $plan);
             }
         });
 

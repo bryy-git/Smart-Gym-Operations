@@ -203,7 +203,10 @@ class AuthenticationTest extends TestCase
         $this->assertSame('Member', $memberUser->role);
         $this->assertSame('Active', $memberUser->account_status);
         $this->assertDatabaseCount('users', 1);
-        $this->get(route('member.activity-logs.index'))->assertOk()->assertSeeText('Profile updated');
+        $this->get(route('member.activity-logs.index'))->assertOk()
+            ->assertSeeText('Profile updated')
+            ->assertSeeText('First name: Updated')
+            ->assertSeeText('Phone: 555-0199');
     }
 
     public function test_password_change_requires_current_password_and_hashes_new_password(): void

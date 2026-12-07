@@ -3,7 +3,9 @@
 @php
     $title = $memberView ? 'My Activity Logs' : 'Activity Logs';
     $indexRoute = $memberView ? 'member.activity-logs.index' : 'admin.activity-logs.index';
-    $columns = $memberView ? ['What happened', 'When (Philippine time)'] : ['What happened', 'Who did it', 'When (Philippine time)'];
+    $columns = $memberView
+        ? ['What happened', 'Description', 'When (Philippine time)']
+        : ['What happened', 'Description', 'Who did it', 'When (Philippine time)'];
     $description = $memberView ? 'See what you did in the member portal, with the latest activity first.' : 'See what changed, who did it, and when. Latest activity appears first.';
     $filtered = collect($filters)->contains(fn ($value) => filled($value));
 @endphp
@@ -50,11 +52,10 @@
             <tr role="row">
                 <th scope="row" role="rowheader" class="record-directory-identity">
                     <strong>{{ $activity->actionLabel() }}</strong>
-                    @if ($details = $activity->actionDescription())
-                        <p class="activity-directory-description">{{ $details }}</p>
-                    @endif
-                    <span>{{ $activity->recordLabel() }}</span>
                 </th>
+                <x-record-cell label="Description" class="activity-directory-description">
+                    {{ $activity->actionDescription() ?? 'No details were recorded.' }}
+                </x-record-cell>
                 @unless ($memberView)
                     <x-record-cell label="Who did it">{{ $activity->actorName() }}</x-record-cell>
                 @endunless

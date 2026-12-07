@@ -40,6 +40,16 @@ class Member extends Model
         return $this->hasMany(Membership::class, 'member_id', 'member_id');
     }
 
+    public function activeMemberships(): HasMany
+    {
+        $today = today()->toDateString();
+
+        return $this->memberships()
+            ->where('membership_status', 'Active')
+            ->whereDate('start_date', '<=', $today)
+            ->whereDate('end_date', '>=', $today);
+    }
+
     public function membershipsByRenewalPriority(): HasMany
     {
         return $this->memberships()

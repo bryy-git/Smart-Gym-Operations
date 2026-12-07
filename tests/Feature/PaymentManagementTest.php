@@ -135,6 +135,10 @@ class PaymentManagementTest extends BaseTestCase
             ->assertSee('75.25')
             ->assertSee('GC-750')
             ->assertSee('Dec 3, 2026 12:08 AM');
+        $this->get(route('admin.activity-logs.index', ['search' => 'GCash']))->assertOk()
+            ->assertSeeText('Amount paid: ₱75.25')
+            ->assertSeeText('Method: GCash')
+            ->assertSeeText('Paid at: Dec 3, 2026 12:08 AM PHT');
         $createPage = $this->get(route('admin.payments.create'))
             ->assertOk()
             ->assertSee('class="portal-breadcrumb" aria-label="Breadcrumb"', false)

@@ -28,7 +28,13 @@ class TeamAccessController extends Controller
         DB::transaction(function () use ($request, $data, $passwordHash): void {
             $user = new User([...$data, 'password' => $passwordHash, 'account_status' => 'Active']);
             $this->saveTeamAccount($user);
-            ActivityLog::record($request, 'Team account created', 'User', $user);
+            ActivityLog::record($request, 'Team account created', 'User', ActivityLog::details([
+                'Account' => trim($user->first_name.' '.$user->last_name),
+                'Email' => $user->email,
+                'Role' => $user->role,
+                'Sign-in' => $user->account_status,
+                ...($user->rfid_uid !== null ? ['Scan card' => 'Assigned'] : []),
+            ]), $user);
         });
         return back()->with('status', 'Team account created.');
     }
@@ -51,7 +57,11 @@ class TeamAccessController extends Controller
             $user->fill($data);
             $this->saveTeamAccount($user);
             if ($user->wasChanged(['first_name', 'last_name', 'email', 'role', 'account_status', 'rfid_uid'])) {
-                ActivityLog::record($request, 'Team account updated', 'User', $user);
+                ActivityLog::record($request, 'Team account updated', 'User', ActivityLog::details([
+                    'Account' => trim($user->first_name.' '.$user->last_name),
+                    ...ActivityLog::changedFields($user, ['email' => 'Email', 'role' => 'Role', 'account_status' => 'Sign-in']),
+                    ...($user->wasChanged('rfid_uid') ? ['Scan card' => $user->rfid_uid === null ? 'Removed' : 'Assigned'] : []),
+                ]), $user);
             }
         });
         return back()->with('status', 'Team account updated.');
@@ -97,7 +107,8 @@ class TeamAccessController extends Controller
         abort_if($user->user_id === $request->user()->user_id, 422, 'You cannot delete your own account.');
         DB::transaction(function () use ($request, $user): void {
             $user->delete();
-            ActivityLog::record($request, 'Team account deleted', 'User', $user);
+            $name = trim($user->first_name.' '.$user->last_name);
+            ActivityLog::record($request, 'Team account deleted', 'User', "{$name}'s {$user->role} account was deleted.", $user);
         });
         return back()->with('status', 'Team account deleted.');
     }

@@ -54,7 +54,7 @@ class Concern extends Model
 
     public function isResolved(): bool
     {
-        return $this->status === self::RESOLVED;
+        return $this->status === self::RESOLVED;    
     }
 
     public function availableStatuses(): array

@@ -1,4 +1,4 @@
-<section class="record-directory-panel" aria-labelledby="team-accounts">
+<section class="record-directory-panel team-access" aria-labelledby="team-accounts" data-team-access>
     <div class="record-directory-toolbar team-access-toolbar">
         <div>
             <h2 id="team-accounts">Team accounts</h2>
@@ -46,9 +46,9 @@
             </tbody>
         </table>
     @endif
-</section>
 
-@include('settings.partials.team-account-dialog', ['account' => null])
-@foreach ($team as $user)
-    @include('settings.partials.team-account-dialog', ['account' => $user])
-@endforeach
+    @include('settings.partials.team-account-dialog', ['account' => null])
+    @foreach ($team as $user)
+        @include('settings.partials.team-account-dialog', ['account' => $user])
+    @endforeach
+</section>

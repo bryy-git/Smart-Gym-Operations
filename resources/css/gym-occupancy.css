@@ -100,3 +100,96 @@
 .gym-occupancy .gym-occupancy-error { margin-top: .55rem; color: var(--gym-full); font-size: .84rem; }
 .gym-occupancy :is(a, button, [tabindex]):focus-visible { outline: 2px solid var(--gym-line); outline-offset: 2px; }
 
+.gym-heatmap :is(.gym-heatmap-period, .gym-heatmap-description, .gym-heatmap-status) {
+    color: var(--gym-muted);
+    font-size: .85rem;
+}
+
+.gym-occupancy .gym-heatmap-description { margin-top: .4rem; }
+.gym-occupancy .gym-heatmap-status { margin-top: 1rem; }
+
+.gym-heatmap-retry {
+    margin-top: .6rem;
+    padding: .35rem .7rem;
+    border: 1px solid var(--gym-border);
+    border-radius: .45rem;
+    background: var(--gym-raised);
+    color: var(--gym-text);
+    font-size: .85rem;
+}
+
+.gym-heatmap-grid {
+    margin-top: .9rem;
+    overflow-x: auto;
+}
+
+.gym-heatmap-grid table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: .22rem;
+    font-size: .82rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.gym-heatmap-grid :is(th, td) {
+    padding: .48rem .4rem;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.gym-heatmap-grid th {
+    color: var(--gym-muted);
+    font-weight: 650;
+}
+
+.gym-heatmap-grid thead th:not(:first-child) { min-width: 3.3rem; }
+
+.gym-heatmap-grid th:first-child {
+    position: sticky;
+    inset-inline-start: 0;
+    background: var(--gym-panel);
+    text-align: start;
+}
+
+.gym-heatmap [data-level] {
+    border: 1px solid transparent;
+    border-radius: .35rem;
+    background: var(--gym-heatmap-fill, var(--gym-raised));
+    font-weight: 650;
+}
+
+.gym-heatmap [data-level="low"] { --gym-heatmap-fill: color-mix(in srgb, var(--gym-panel), var(--gym-quiet) 24%); }
+.gym-heatmap [data-level="medium"] { --gym-heatmap-fill: color-mix(in srgb, var(--gym-panel), var(--gym-moderate) 31%); }
+.gym-heatmap [data-level="high"] { --gym-heatmap-fill: color-mix(in srgb, var(--gym-panel), var(--gym-busy) 49%); }
+.gym-heatmap [data-level="closed"] {
+    border-color: var(--gym-border);
+    color: var(--gym-muted);
+    background: repeating-linear-gradient(135deg, var(--gym-panel) 0 4px, var(--gym-raised) 4px 8px);
+}
+.gym-heatmap [data-level="unrecorded"] { color: var(--gym-muted); }
+
+.gym-heatmap-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .45rem 1rem;
+    margin: .75rem 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--gym-muted);
+    font-size: .8rem;
+}
+
+.gym-heatmap-legend li {
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+}
+
+.gym-heatmap-legend span {
+    display: grid;
+    width: 1.15rem;
+    height: 1.15rem;
+    place-items: center;
+    line-height: 1;
+}
+

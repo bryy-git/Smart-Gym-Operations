@@ -55,9 +55,12 @@ class MemberManagementTest extends BaseTestCase
             $table->bigIncrements('membership_id');
             $table->unsignedBigInteger('member_id');
             $table->unsignedBigInteger('plan_id')->nullable();
-            $table->string('status', 20)->nullable();
-            $table->date('start_date')->nullable();
-            $table->date('end_date')->nullable();
+            $table->string('plan_name_snapshot');
+            $table->decimal('plan_price_snapshot', 10, 2);
+            $table->unsignedInteger('plan_duration_snapshot');
+            $table->string('membership_status', 20);
+            $table->date('start_date');
+            $table->date('end_date');
             $table->timestamps();
             $table->foreign('member_id')->references('member_id')->on('members');
         });
@@ -171,6 +174,40 @@ class MemberManagementTest extends BaseTestCase
         $this->get($confirmation)->assertNotFound();
     }
 
+    public function test_member_with_active_membership_can_be_deactivated_but_cannot_be_deleted(): void
+    {
+        $admin = $this->makeUser('Admin', 'admin@example.test');
+        $member = $this->makeMember($admin, 'First', 'Member', 'first@example.test');
+        $this->createMemberDeletionTables();
+        $relatedRows = $this->createMemberDeletionRecords($member);
+        DB::table('memberships')->where($relatedRows['memberships'])->update(['end_date' => today()->toDateString()]);
+
+        $show = route('admin.members.show', $member);
+        $confirmation = route('admin.members.delete.confirm', $member);
+        $delete = route('admin.members.destroy', $member);
+        $deactivate = route('admin.members.status.confirm', [$member, 'Inactive']);
+
+        $this->actingAs($admin)->get(route('admin.members.index'))->assertOk()->assertDontSee($confirmation)->assertSee($deactivate);
+        $this->get($show)->assertOk()->assertDontSee($confirmation)->assertSee($deactivate)
+            ->assertSeeText('This member cannot be deleted while their membership is active.');
+        $this->get($confirmation)->assertRedirect($show)->assertSessionHas('error');
+        $this->delete($delete, ['confirm_member_deletion' => '1'])->assertStatus(303)->assertRedirect($show)->assertSessionHas('error');
+
+        $this->patch(route('admin.members.status.update', [$member, 'Inactive']), ['confirm_status_change' => '1'])->assertRedirect($show);
+        $this->assertSame('Inactive', $member->fresh()->member_status);
+        $this->assertSame('Disabled', $member->user->fresh()->account_status);
+        $this->delete($delete, ['confirm_member_deletion' => '1'])->assertRedirect($show)->assertSessionHas('error');
+
+        $this->assertDatabaseHas('memberships', $relatedRows['memberships'] + ['membership_status' => 'Active']);
+        foreach ($relatedRows as $table => $row) {
+            $this->assertDatabaseHas($table, $row);
+        }
+        $this->assertDatabaseMissing('activity_logs', [
+            'action' => 'Member permanently deleted',
+            'affected_record_id' => $member->getKey(),
+        ]);
+    }
+
     public function test_member_list_searches_case_insensitively_filters_and_preserves_pagination_query(): void
     {
         $admin = $this->makeUser('Admin', 'admin@example.test');
@@ -241,6 +278,7 @@ class MemberManagementTest extends BaseTestCase
             ->assertOk()
             ->assertSee('Initial Password')
             ->assertSee('Add card')
+            ->assertSee('data-enrollment-url="'.route('admin.rfid-enrollments.store').'"', false)
             ->assertDontSee('name="role"');
 
         $payload = [
@@ -361,6 +399,7 @@ class MemberManagementTest extends BaseTestCase
         $this->actingAs($admin);
         $this->get('/admin/members/'.$member->member_id.'/edit')
             ->assertOk()
+            ->assertSee('data-enrollment-url="'.route('admin.rfid-enrollments.store').'"', false)
             ->assertDontSee('name="password"');
 
         $this->put('/admin/members/'.$member->member_id, [
@@ -425,6 +464,9 @@ class MemberManagementTest extends BaseTestCase
         $staff = $this->makeUser('Staff', 'staff@example.test');
         $this->actingAs($staff);
 
+        $this->get(route('staff.members.create'))->assertOk()
+            ->assertSee('data-enrollment-url="'.route('staff.rfid-enrollments.store').'"', false);
+
         $this->post('/staff/members', [
             'first_name' => 'Taylor',
             'last_name' => 'Member',
@@ -441,6 +483,8 @@ class MemberManagementTest extends BaseTestCase
         $this->get(route('staff.members.show', $member))
             ->assertOk()
             ->assertSee('Taylor Member');
+        $this->get(route('staff.members.edit', $member))->assertOk()
+            ->assertSee('data-enrollment-url="'.route('staff.rfid-enrollments.store').'"', false);
 
         $this->put(route('staff.members.update', $member), [
             'first_name' => 'Updated',
@@ -549,7 +593,15 @@ class MemberManagementTest extends BaseTestCase
 
     private function createMemberDeletionRecords(Member $member): array
     {
-        $membership = DB::table('memberships')->insertGetId(['member_id' => $member->getKey()]);
+        $membership = DB::table('memberships')->insertGetId([
+            'member_id' => $member->getKey(),
+            'plan_name_snapshot' => 'Monthly Plan',
+            'plan_price_snapshot' => 500,
+            'plan_duration_snapshot' => 30,
+            'membership_status' => 'Active',
+            'start_date' => today()->subDays(29)->toDateString(),
+            'end_date' => today()->subDay()->toDateString(),
+        ]);
         $attendance = DB::table('attendance')->insertGetId(['member_id' => $member->getKey()]);
         $notification = DB::table('notifications')->insertGetId(['user_id' => $member->user_id]);
         $concern = DB::table('concerns')->insertGetId(['member_id' => $member->getKey()]);

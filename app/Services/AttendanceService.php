@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Exceptions\DeactivatedAccountException;
 use App\Exceptions\ExpiredMembershipException;
+use App\Exceptions\NoActiveMembershipException;
 use App\Models\Attendance;
 use App\Models\AttendanceCorrection;
 use App\Models\Member;
@@ -222,15 +224,20 @@ class AttendanceService
         });
     }
 
-    private function ensureEligibleForCheckIn(Member $member): void
+    public function ensureActiveAccount(Member $member): void
     {
         $member->loadMissing('user');
 
         if ($member->member_status !== 'Active' || $member->user?->account_status !== 'Active') {
-            throw ValidationException::withMessages([
+            throw DeactivatedAccountException::withMessages([
                 'member_id' => 'Only members with an active account may check in.',
             ]);
         }
+    }
+
+    private function ensureEligibleForCheckIn(Member $member): void
+    {
+        $this->ensureActiveAccount($member);
 
         $today = today(Attendance::DISPLAY_TIMEZONE)->toDateString();
         $hasValidMembership = $member->memberships()
@@ -247,7 +254,7 @@ class AttendanceService
                 ]);
             }
 
-            throw ValidationException::withMessages([
+            throw NoActiveMembershipException::withMessages([
                 'member_id' => 'The member needs an active membership valid today to check in.',
             ]);
         }

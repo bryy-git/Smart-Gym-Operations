@@ -144,7 +144,11 @@ class AttendanceController extends Controller
         $member = Member::query()->findOrFail($validated['member_id']);
         DB::transaction(function () use ($request, $member, $attendanceService): void {
             $attendance = $attendanceService->checkIn($member, 'Staff-assisted');
-            ActivityLog::record($request, 'Member checked in', 'Attendance', $attendance);
+            ActivityLog::record($request, 'Member checked in', 'Attendance', ActivityLog::details([
+                'Member' => trim($member->first_name.' '.$member->last_name),
+                'Checked in at' => ActivityLog::localTimestamp($attendance->check_in_at),
+                'Method' => $attendance->attendance_source,
+            ]), $attendance);
         });
 
         return redirect()
@@ -159,7 +163,11 @@ class AttendanceController extends Controller
     ): RedirectResponse {
         DB::transaction(function () use ($request, $attendance, $attendanceService): void {
             $checkedOut = $attendanceService->checkOut($attendance);
-            ActivityLog::record($request, 'Member checked out', 'Attendance', $checkedOut);
+            $member = $checkedOut->member;
+            ActivityLog::record($request, 'Member checked out', 'Attendance', ActivityLog::details([
+                'Member' => trim($member->first_name.' '.$member->last_name),
+                'Checked out at' => ActivityLog::localTimestamp($checkedOut->check_out_at),
+            ]), $checkedOut);
         });
 
         return redirect()
@@ -205,7 +213,10 @@ class AttendanceController extends Controller
             ->firstOrFail();
         DB::transaction(function () use ($request, $member, $attendanceService): void {
             $attendance = $attendanceService->checkIn($member, 'Member self-service');
-            ActivityLog::record($request, 'Checked in', 'Attendance', $attendance);
+            ActivityLog::record($request, 'Checked in', 'Attendance', ActivityLog::details([
+                'Checked in at' => ActivityLog::localTimestamp($attendance->check_in_at),
+                'Method' => $attendance->attendance_source,
+            ]), $attendance);
         });
 
         return redirect()
@@ -224,7 +235,7 @@ class AttendanceController extends Controller
         abort_if($memberId === null || (int) $attendance->member_id !== (int) $memberId, 404);
         DB::transaction(function () use ($request, $attendance, $attendanceService): void {
             $checkedOut = $attendanceService->checkOut($attendance);
-            ActivityLog::record($request, 'Checked out', 'Attendance', $checkedOut);
+            ActivityLog::record($request, 'Checked out', 'Attendance', 'Checked out at '.ActivityLog::localTimestamp($checkedOut->check_out_at).'.', $checkedOut);
         });
 
         return redirect()
@@ -252,7 +263,8 @@ class AttendanceController extends Controller
         ]);
         DB::transaction(function () use ($request, $validated, $attendanceService): void {
             $attendanceService->setMaximumCapacity((int) $validated['maximum_capacity'], $request->user());
-            ActivityLog::record($request, 'Maximum capacity updated', 'Attendance settings');
+            ActivityLog::record($request, 'Maximum capacity updated', 'Attendance settings',
+                'Maximum occupancy set to '.number_format((int) $validated['maximum_capacity']).' people.');
         });
 
         return redirect()
@@ -298,7 +310,13 @@ class AttendanceController extends Controller
                 $checkOut,
                 $validated['correction_reason'],
             );
-            ActivityLog::record($request, 'Attendance corrected', 'Attendance', $corrected);
+            $member = $corrected->member;
+            ActivityLog::record($request, 'Attendance corrected', 'Attendance', ActivityLog::details([
+                'Member' => trim($member->first_name.' '.$member->last_name),
+                'Check-in' => ActivityLog::localTimestamp($corrected->check_in_at),
+                'Check-out' => $corrected->check_out_at ? ActivityLog::localTimestamp($corrected->check_out_at) : 'Open visit',
+                'Correction reason' => $validated['correction_reason'],
+            ]), $corrected);
         });
 
         return redirect()

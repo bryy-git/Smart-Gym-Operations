@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\DeactivatedAccountException;
 use App\Exceptions\ExpiredMembershipException;
+use App\Exceptions\NoActiveMembershipException;
 use App\Models\Member;
 use App\Models\User;
 use App\Services\AttendanceService;
 use App\Services\ClosureAnnouncementService;
 use App\Services\GymHoursService;
+use App\Services\RfidEnrollmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -70,8 +73,11 @@ class RfidAttendanceController extends Controller
         return substr(strtoupper(preg_replace('/[^A-Za-z\-\x27]/', '', Str::ascii($firstWord))), 0, 15);
     }
 
-    public function __invoke(Request $request, AttendanceService $attendanceService): JsonResponse
-    {
+    public function __invoke(
+        Request $request,
+        AttendanceService $attendanceService,
+        RfidEnrollmentService $enrollments,
+    ): JsonResponse {
         if (! $this->deviceIsAuthorized($request)) {
             return response()->json(['message' => 'RFID device authorization failed.'], 401);
         }
@@ -84,13 +90,22 @@ class RfidAttendanceController extends Controller
             ]);
 
             $gymDisplay = $scan['reader'] === 'ENTRY' ? $this->gymDisplay() : null;
-            $response = DB::transaction(function () use ($scan, $attendanceService, $gymDisplay): JsonResponse {
+            $response = DB::transaction(function () use ($scan, $attendanceService, $enrollments, $gymDisplay): JsonResponse {
                 $member = Member::query()->where('rfid_uid', $scan['uid'])->lockForUpdate()->first();
                 $teamAccount = User::query()->where('rfid_uid', $scan['uid'])->lockForUpdate()->first();
+                if ($member === null && $teamAccount === null && $enrollments->capture($scan['uid'])) {
+                    return response()->json(['message' => 'Card captured for registration.'], 202)
+                        ->header('X-RFID-Result', 'enrollment_captured');
+                }
                 if ($teamAccount !== null && $member !== null) {
                     return response()->json(['message' => 'RFID card has conflicting assignments.'], 409);
                 }
-                if ($teamAccount !== null && in_array($teamAccount->role, ['Admin', 'Staff'], true) && $teamAccount->account_status === 'Active') {
+                if ($teamAccount !== null && in_array($teamAccount->role, ['Admin', 'Staff'], true)) {
+                    if ($teamAccount->account_status !== 'Active') {
+                        return response()->json(['message' => 'This account is deactivated.'], 403)
+                            ->header('X-RFID-Result', 'account_deactivated');
+                    }
+
                     return response()->json(['message' => $teamAccount->role.' access granted.'])
                         ->header('X-RFID-Welcome-Name', $this->welcomeName($teamAccount->first_name));
                 }
@@ -101,6 +116,8 @@ class RfidAttendanceController extends Controller
 
                 if ($scan['reader'] === 'ENTRY') {
                     if ($gymDisplay !== 'OPEN') {
+                        $attendanceService->ensureActiveAccount($member);
+
                         return response()->json(['message' => 'The gym is closed.'], 403)
                             ->header('X-RFID-Result', 'gym_closed');
                     }
@@ -120,9 +137,15 @@ class RfidAttendanceController extends Controller
 
                 return response()->json(['message' => 'Checked out.', 'attendance_id' => $attendance->getKey()]);
             }, 3);
+        } catch (DeactivatedAccountException $exception) {
+            $response = response()->json(['message' => $exception->getMessage()], 422)
+                ->header('X-RFID-Result', 'account_deactivated');
         } catch (ExpiredMembershipException $exception) {
             $response = response()->json(['message' => $exception->getMessage()], 422)
                 ->header('X-RFID-Result', 'membership_expired');
+        } catch (NoActiveMembershipException $exception) {
+            $response = response()->json(['message' => $exception->getMessage()], 422)
+                ->header('X-RFID-Result', 'no_active_membership');
         } catch (ValidationException $exception) {
             $response = response()->json(['message' => $exception->getMessage()], 422);
         }

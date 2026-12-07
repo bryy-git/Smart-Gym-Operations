@@ -45,7 +45,7 @@ class ActivityLog extends Model
         'created_at',
     ];
 
-    public static function record(Request $request, string $action, string $entity, ?Model $record = null): void
+    public static function record(Request $request, string $action, string $entity, string $description, ?Model $record = null): void
     {
         $actor = $request->user();
 
@@ -56,9 +56,37 @@ class ActivityLog extends Model
             'action' => $action,
             'affected_entity' => $entity,
             'affected_record_id' => $record?->getKey(),
+            'description' => $description,
             'ip_address' => $request->ip(),
             'created_at' => now('UTC'),
         ]);
+    }
+
+    /** @param array<string, string|int|null> $fields */
+    public static function details(array $fields): string
+    {
+        $details = [];
+        foreach ($fields as $label => $value) {
+            $details[] = $label.': '.($value ?? 'Cleared');
+        }
+
+        return implode(' · ', $details);
+    }
+
+    /** @param array<string, string> $labels */
+    public static function changedFields(Model $record, array $labels): array
+    {
+        $fields = [];
+        foreach (array_intersect_key($labels, $record->getChanges()) as $attribute => $label) {
+            $fields[$label] = $record->getAttributes()[$attribute];
+        }
+
+        return $fields;
+    }
+
+    public static function localTimestamp(Carbon $timestamp): string
+    {
+        return $timestamp->copy()->setTimezone(self::DISPLAY_TIMEZONE)->format('M j, Y g:i A').' PHT';
     }
 
     public function actorName(): string
