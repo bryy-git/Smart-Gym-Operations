@@ -31,7 +31,8 @@
                     $action = $row['action'] ?? ($schedule
                         ? route('admin.operating-schedules.update', $schedule)
                         : route('admin.operating-schedules.store'));
-                    $isOpen = $schedule?->is_open ?? false;
+                    $isClosed = $schedule !== null && ! $schedule->is_open;
+                    $status = $schedule ? ($isClosed ? 'Closed' : 'Open') : 'No hours set';
                 @endphp
                 <form class="record-directory-entry js-loading-form" method="POST" action="{{ $action }}" aria-labelledby="{{ $rowId }}">
                     @csrf
@@ -42,7 +43,7 @@
                     @endif
                     <div class="record-directory-list-heading">
                         <h3 id="{{ $rowId }}">{{ $row['label'] }}</h3>
-                        <span class="record-directory-status">{{ $isOpen ? 'Open' : 'Closed' }}</span>
+                        <span class="record-directory-status">{{ $status }}</span>
                     </div>
                     <div class="record-directory-filters">
                         <div>
@@ -53,7 +54,7 @@
                             <label for="{{ $rowId }}-close">Closes at</label>
                             <input id="{{ $rowId }}-close" name="closing_time" type="time" value="{{ substr($schedule?->closing_time ?? '22:00', 0, 5) }}" required>
                         </div>
-                        <label class="record-directory-check"><input type="checkbox" name="closed" value="1" @checked(! $isOpen)> Closed</label>
+                        <label class="record-directory-check"><input type="checkbox" name="closed" value="1" @checked($isClosed)> Closed</label>
                         <input type="hidden" name="is_open" value="1">
                         <button class="record-directory-button" type="submit" data-loading-label="Saving...">Save hours</button>
                     </div>

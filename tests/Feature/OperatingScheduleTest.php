@@ -134,9 +134,9 @@ class OperatingScheduleTest extends TestCase
         $this->actingAs($admin)
             ->get(route('admin.operating-schedules.index'))
             ->assertOk()
-            ->assertSeeTextInOrder(['Monday to Friday', 'Saturday', 'Closed', 'Sunday'])
+            ->assertSeeTextInOrder(['Monday to Friday', 'Saturday', 'No hours set', 'Sunday'])
             ->assertSee('name="day_of_week" value="6"', false)
-            ->assertSee('name="closed" value="1" checked', false);
+            ->assertDontSee('name="closed" value="1" checked', false);
 
         $this->assertDatabaseMissing('operating_schedules', ['day_of_week' => 6]);
 
@@ -144,18 +144,18 @@ class OperatingScheduleTest extends TestCase
             'day_of_week' => 6,
             'opening_time' => '08:00',
             'closing_time' => '18:00',
-            'closed' => '1',
         ])->assertRedirect(route('admin.operating-schedules.index'));
 
         $saturday = OperatingSchedule::query()->where('day_of_week', 6)->sole();
-        $this->assertFalse($saturday->is_open);
+        $this->assertTrue($saturday->is_open);
 
         $this->put(route('admin.operating-schedules.update', $saturday), [
-            'opening_time' => '09:00',
-            'closing_time' => '17:00',
+            'opening_time' => '08:00',
+            'closing_time' => '18:00',
+            'closed' => '1',
         ])->assertRedirect(route('admin.operating-schedules.index'));
 
-        $this->assertTrue($saturday->fresh()->is_open);
+        $this->assertFalse($saturday->fresh()->is_open);
     }
 
     public function test_staff_and_members_can_view_hours_and_relevant_closure_announcements(): void
