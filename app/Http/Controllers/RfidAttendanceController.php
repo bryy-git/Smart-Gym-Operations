@@ -129,9 +129,14 @@ class RfidAttendanceController extends Controller
                     }
 
                     $attendance = $attendanceService->checkIn($member, 'RFID');
-
-                    return response()->json(['message' => 'Checked in.', 'attendance_id' => $attendance->getKey()])
+                    $membership = $member->activeMemberships()->orderByDesc('end_date')->first();
+                    $response = response()->json(['message' => 'Checked in.', 'attendance_id' => $attendance->getKey()])
                         ->header('X-RFID-Welcome-Name', $this->welcomeName($member->first_name));
+                    if ($membership !== null) {
+                        $response->header('X-RFID-Days-Left', (string) today()->diffInDays($membership->end_date, false));
+                    }
+
+                    return $response;
                 }
 
                 $openVisit = $member->attendances()->whereNull('check_out_at')->first();
@@ -141,7 +146,8 @@ class RfidAttendanceController extends Controller
 
                 $attendance = $attendanceService->checkOut($openVisit);
 
-                return response()->json(['message' => 'Checked out.', 'attendance_id' => $attendance->getKey()]);
+                return response()->json(['message' => 'Checked out.', 'attendance_id' => $attendance->getKey()])
+                    ->header('X-RFID-Welcome-Name', $this->welcomeName($member->first_name));
             })();
         } catch (DeactivatedAccountException $exception) {
             $response = response()->json(['message' => $exception->getMessage()], 422)
@@ -149,6 +155,13 @@ class RfidAttendanceController extends Controller
         } catch (ExpiredMembershipException $exception) {
             $response = response()->json(['message' => $exception->getMessage()], 422)
                 ->header('X-RFID-Result', 'membership_expired');
+            $expiredMember = isset($scan['uid'])
+                ? Member::query()->where('rfid_uid', $scan['uid'])->first()
+                : null;
+            $expiredMembership = $expiredMember?->membershipsByRenewalPriority()->first();
+            if ($expiredMembership?->end_date !== null) {
+                $response->header('X-RFID-Expiry', $expiredMembership->end_date->format('M d'));
+            }
         } catch (NoActiveMembershipException $exception) {
             $response = response()->json(['message' => $exception->getMessage()], 422)
                 ->header('X-RFID-Result', 'no_active_membership');

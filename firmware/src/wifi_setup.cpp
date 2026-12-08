@@ -3,14 +3,8 @@
 #include <Preferences.h>
 #include <StreamString.h>
 #include <WiFi.h>
-#include <WiFiClientSecure.h>
-#include <time.h>
 #include "network_config.h"
 #include "wifi_setup.h"
-
-#if __has_include("rfid_root_ca.h")
-#include "rfid_root_ca.h"
-#endif
 
 namespace {
 constexpr unsigned long connectTimeoutMs = 18000;
@@ -25,24 +19,6 @@ struct Credentials {
     char endpoint[maxAttendanceEndpointLength + 1] = {};
 };
 
-class AttendanceTlsClient final : public WiFiClientSecure {
-public:
-    int connect(const char *host, uint16_t port, int32_t timeout) override
-    {
-        const unsigned long startedAt = millis();
-        const int result = WiFiClientSecure::connect(host, port, timeout);
-        Serial.printf("RFID DNS/TCP/TLS: %lu ms, Wi-Fi signal: %ld dBm (%s)\n",
-                      millis() - startedAt, static_cast<long>(WiFi.RSSI()), result ? "connected" : "failed");
-        if (!result) {
-            char errorMessage[96];
-            if (lastError(errorMessage, sizeof(errorMessage)) != 0) {
-                Serial.printf("RFID TLS error: %s\n", errorMessage);
-            }
-        }
-        return result;
-    }
-};
-
 Credentials current;
 Credentials candidate;
 String frame;
@@ -51,7 +27,7 @@ bool receiving = false;
 bool connecting = false;
 unsigned long frameStartedAt = 0;
 unsigned long connectionStartedAt = 0;
-AttendanceTlsClient attendanceTls;
+WiFiClient attendanceClient;
 HTTPClient sharedAttendanceRequest;
 unsigned long lastAttendanceRequestFinishedAt = 0;
 
@@ -78,47 +54,10 @@ bool decodeHex(const String &encoded, char *output, size_t capacity)
     return true;
 }
 
-bool validLanEndpoint(const String &url)
-{
-    if (!url.startsWith("http://") || !url.endsWith("/api/rfid/scans") ||
-        url.indexOf('?') >= 0 || url.indexOf('#') >= 0 || url.indexOf('@') >= 0) return false;
-
-    for (unsigned int index = 0; index < url.length(); ++index) {
-        if (url[index] <= ' ' || url[index] > '~' || url[index] == '\\') return false;
-    }
-
-    const String authority = url.substring(7, url.indexOf('/', 7));
-    const int colon = authority.indexOf(':');
-    if (colon >= 0) {
-        const String portText = authority.substring(colon + 1);
-        char *portEnd;
-        const long port = strtol(portText.c_str(), &portEnd, 10);
-        if (*portEnd != '\0' || port < 1 || port > 65535) return false;
-    }
-
-    IPAddress address;
-    if (!address.fromString(authority.substring(0, colon < 0 ? authority.length() : colon).c_str())) return false;
-    return address[0] == 10 || (address[0] == 192 && address[1] == 168) ||
-        (address[0] == 172 && address[1] >= 16 && address[1] <= 31);
-}
-
-bool usesHttps(const String &url)
-{
-    return url.startsWith("https://");
-}
-
 bool validAttendanceEndpoint(const String &url)
 {
-    if (usesHttps(serverAttendanceUrl)) {
-        return url == serverAttendanceUrl && url.endsWith("/api/rfid/scans");
-    }
-
-    return validLanEndpoint(url);
-}
-
-bool clockIsReady()
-{
-    return time(nullptr) >= 1704067200; // January 1, 2024 UTC.
+    // The deployed plain-HTTP endpoint must match the configured host exactly.
+    return url == serverAttendanceUrl && url.startsWith("http://") && url.endsWith("/api/rfid/scans");
 }
 
 bool decodeCredentials(const String &encoded, Credentials &credentials, bool restoreSavedWifi = false)
@@ -135,8 +74,8 @@ bool decodeCredentials(const String &encoded, Credentials &credentials, bool res
     if (endpointSeparator >= 0) {
         if (!decodeHex(encoded.substring(endpointSeparator + 1), credentials.endpoint, sizeof(credentials.endpoint))) return false;
         if (!validAttendanceEndpoint(credentials.endpoint)) {
-            // Keep the saved Wi-Fi when flashing firmware for a different HTTPS deployment.
-            if (!restoreSavedWifi || !usesHttps(serverAttendanceUrl) || !validAttendanceEndpoint(serverAttendanceUrl)) return false;
+            // Keep saved Wi-Fi settings while replacing an outdated endpoint with this deployment.
+            if (!restoreSavedWifi || !validAttendanceEndpoint(serverAttendanceUrl)) return false;
             strlcpy(credentials.endpoint, serverAttendanceUrl, sizeof(credentials.endpoint));
         }
     } else {
@@ -192,7 +131,7 @@ HTTPClient &attendanceRequest()
 
 void resetAttendanceConnection()
 {
-    attendanceTls.stop();
+    attendanceClient.stop();
 }
 
 bool beginAttendanceRequest(HTTPClient &request, const String &url, bool reuseConnection)
@@ -202,35 +141,26 @@ bool beginAttendanceRequest(HTTPClient &request, const String &url, bool reuseCo
         return false;
     }
     request.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    const bool secure = usesHttps(url);
-    request.setReuse(secure && reuseConnection);
-    if (!secure) return request.begin(url);
-
-#if __has_include("rfid_root_ca.h")
-    if (!clockIsReady()) {
-        Serial.println("RFID HTTPS is waiting for time synchronization.");
-        return false;
+    request.setReuse(reuseConnection);
+    if (!reuseConnection || millis() - lastAttendanceRequestFinishedAt >= attendanceReuseWindowMs) {
+        resetAttendanceConnection();
     }
-    if (rfidRootCa[0] == '\0') {
-        Serial.println("RFID HTTPS root CA is empty.");
-        return false;
-    }
-    if (!reuseConnection) return request.begin(url, rfidRootCa);
-    if (millis() - lastAttendanceRequestFinishedAt >= attendanceReuseWindowMs) resetAttendanceConnection();
-    attendanceTls.setCACert(rfidRootCa);
-    attendanceTls.setHandshakeTimeout(3);
-    return request.begin(attendanceTls, url);
-#else
-    Serial.println("RFID HTTPS root CA is missing.");
-    return false;
-#endif
+    return request.begin(attendanceClient, url);
 }
 
-void finishAttendanceRequest(HTTPClient &request, int status)
+void finishAttendanceRequest(HTTPClient &request, int status, String *responseBody)
 {
     StreamString body;
-    if (status <= 0 || request.writeToStream(&body) < 0) resetAttendanceConnection();
+    const int bodyResult = status > 0 ? request.writeToStream(&body) : -1;
+    if (responseBody != nullptr && bodyResult >= 0) *responseBody = body;
+    const String connectionHeader = request.header("Connection");
+    const bool serverClosing = connectionHeader.equalsIgnoreCase("close");
+    // end() clears HTTPClient's per-request state; with setReuse(true) it keeps
+    // the underlying socket open unless the server closed it or the request failed.
     request.end();
+    if (status <= 0 || bodyResult < 0 || serverClosing) {
+        resetAttendanceConnection();
+    }
     lastAttendanceRequestFinishedAt = millis();
 }
 
@@ -250,17 +180,13 @@ static int checkAttendanceApiAt(HTTPClient &request, const char *endpoint, Strin
     if (!beginAttendanceRequest(request, healthUrl, reuseConnection)) return HTTPC_ERROR_CONNECTION_REFUSED;
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Accept", "application/json");
-    const char *headers[] = {gymDisplayHeader};
-    request.collectHeaders(headers, 1);
+    const char *headers[] = {gymDisplayHeader, "Connection"};
+    request.collectHeaders(headers, 2);
     const int result = request.GET();
     if (result == HTTP_CODE_OK && gymDisplay != nullptr) {
         *gymDisplay = request.header(gymDisplayHeader);
     }
-    if (reuseConnection) {
-        finishAttendanceRequest(request, result);
-    } else {
-        request.end();
-    }
+    finishAttendanceRequest(request, result);
     return result;
 }
 
@@ -287,8 +213,8 @@ void connectSavedWifi()
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);
+    WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, IPAddress(8, 8, 8, 8), IPAddress(1, 1, 1, 1));
     connectWifi(current);
-    if (usesHttps(serverAttendanceUrl)) configTime(0, 0, "pool.ntp.org", "time.google.com");
 }
 
 bool handleWifiSetupByte(int byte)
@@ -330,8 +256,7 @@ bool wifiSetupInProgress()
 
     const bool connected = millis() - connectionStartedAt >= 500 &&
         WiFi.status() == WL_CONNECTED && WiFi.SSID() == candidate.ssid;
-    const bool awaitingClock = connected && usesHttps(candidate.endpoint) && !clockIsReady();
-    if ((!connected || awaitingClock) && millis() - connectionStartedAt < connectTimeoutMs) return true;
+    if (!connected && millis() - connectionStartedAt < connectTimeoutMs) return true;
 
     HTTPClient request;
     const int serverStatus = connected ?

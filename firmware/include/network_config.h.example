@@ -2,5 +2,5 @@
 
 constexpr char wifiName[] = "";
 constexpr char wifiPassword[] = "";
-constexpr char serverAttendanceUrl[] = "https://gym.example.com/api/rfid/scans";
+constexpr char serverAttendanceUrl[] = "http://gleagym.site/api/rfid/scans";
 constexpr char rfidDeviceToken[] = "";
