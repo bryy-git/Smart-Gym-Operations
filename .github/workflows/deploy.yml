@@ -1,0 +1,103 @@
+name: Deploy SmartGym to Hostinger
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply this release to production
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smartgym-hostinger-production
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_sqlite, zip
+          tools: composer:v2
+          coverage: none
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Build and test
+        run: |
+          cp .env.example .env
+          composer install --no-interaction --prefer-dist
+          php artisan key:generate --ansi
+          npm ci
+          npm run build
+          php artisan test
+
+      - name: Package production files
+        if: github.event_name == 'workflow_dispatch' || vars.HOSTINGER_AUTO_DEPLOY == 'true'
+        run: |
+          release="$RUNNER_TEMP/smartgym-release"
+          mkdir -p "$release"
+          git archive HEAD app bootstrap config database public resources routes scripts artisan composer.json composer.lock \
+            | tar -xf - -C "$release"
+          composer install --working-dir="$release" --no-dev --no-interaction --prefer-dist --optimize-autoloader --no-scripts
+          cp -R public/build "$release/public/"
+          tar -czf "$RUNNER_TEMP/smartgym.tar.gz" -C "$release" .
+
+      - name: Run deployment on Hostinger
+        if: github.event_name == 'workflow_dispatch' || vars.HOSTINGER_AUTO_DEPLOY == 'true'
+        env:
+          DEPLOY_MODE: ${{ (github.event_name == 'push' || inputs.apply) && 'apply' || 'preview' }}
+          SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          SSH_PORT: ${{ secrets.HOSTINGER_SSH_PORT }}
+          SSH_USER: ${{ secrets.HOSTINGER_SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.HOSTINGER_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.HOSTINGER_SSH_KNOWN_HOSTS }}
+        run: |
+          : "${SSH_HOST:?Missing HOSTINGER_SSH_HOST}"
+          : "${SSH_PORT:?Missing HOSTINGER_SSH_PORT}"
+          : "${SSH_USER:?Missing HOSTINGER_SSH_USER}"
+          : "${SSH_PRIVATE_KEY:?Missing HOSTINGER_SSH_PRIVATE_KEY}"
+          : "${SSH_KNOWN_HOSTS:?Missing HOSTINGER_SSH_KNOWN_HOSTS}"
+
+          umask 077
+          ssh_dir="$(mktemp -d "$RUNNER_TEMP/smartgym-ssh.XXXXXX")"
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          remote_script="$(cat <<'REMOTE'
+          set -eu
+          release="$(mktemp -d "$HOME/.smartgym-release.XXXXXX")"
+          trap 'rm -rf -- "$release"' EXIT
+          tar -xzf - -C "$release"
+          bash "$release/scripts/deploy-hostinger.sh" "$mode" "$release"
+          REMOTE
+          )"
+          ssh -p "$SSH_PORT" -i "$ssh_dir/key" -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o ConnectTimeout=15 -- "$SSH_USER@$SSH_HOST" "mode=$DEPLOY_MODE; $remote_script" \
+            < "$RUNNER_TEMP/smartgym.tar.gz"
+
+      - name: Check the live site
+        if: (github.event_name == 'push' && vars.HOSTINGER_AUTO_DEPLOY == 'true') || (github.event_name == 'workflow_dispatch' && inputs.apply)
+        run: curl --fail --silent --show-error --retry 3 --max-time 15 https://gleagym.site/up --output /dev/null
