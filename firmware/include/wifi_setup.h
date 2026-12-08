@@ -15,3 +15,4 @@ const char *attendanceEndpoint();
 HTTPClient &attendanceRequest();
 void resetAttendanceConnection();
 bool beginAttendanceRequest(HTTPClient &request, const String &url, bool reuseConnection = true);
+void finishAttendanceRequest(HTTPClient &request, int status);

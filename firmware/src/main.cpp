@@ -9,6 +9,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
+#include <atomic>
 #include "network_config.h"
 #include "wifi_setup.h"
 
@@ -30,6 +31,9 @@ constexpr uint8_t displaySclPin = 33;
 constexpr uint8_t displayAddress = 0x3C;
 constexpr unsigned long messageDuration = 3000;
 constexpr unsigned long apiCheckInterval = 15000;
+// MFRC522::PCD_Init configures a timer tick of approximately 25 microseconds.
+constexpr uint16_t cardProbeTimerTicks = 200;
+constexpr uint16_t cardSelectTimerTicks = 1000;
 
 U8X8_SSD1306_128X64_NONAME_HW_I2C display(U8X8_PIN_NONE, displaySclPin, displaySdaPin);
 bool displayReady = false;
@@ -92,7 +96,7 @@ void updateGymDisplay(const String &status)
     const String next = status == "OPEN" ? String() : status;
     if (next != closedGymDisplay) {
         closedGymDisplay = next;
-        showIdleDisplay();
+        if (!showingMessage) showIdleDisplay();
         Serial.printf("Gym display status: %s\n", status.c_str());
     }
 }
@@ -210,119 +214,150 @@ unsigned long lastApiCheckAt = 0;
 unsigned long enrollmentStartedAt = 0;
 bool enrollingCard = false;
 
-struct HealthRequest {
+struct NetworkRequest {
     unsigned long generation;
+    const char *reader;
+    char uid[21];
     char endpoint[maxAttendanceEndpointLength + 1];
 };
 
-struct HealthResult {
+struct NetworkResult {
     unsigned long generation;
+    const char *reader;
     int status;
+    char welcomeName[16];
+    char reason[32];
     char gymDisplay[40];
 };
 
-QueueHandle_t healthRequests = nullptr;
-QueueHandle_t healthResults = nullptr;
-unsigned long healthGeneration = 0;
+QueueHandle_t networkRequests = nullptr;
+QueueHandle_t networkResults = nullptr;
+std::atomic<unsigned long> networkGeneration{0};
 bool healthPending = false;
+bool scanPending = false;
 
-void pollHealth(void *)
+int postAttendance(const NetworkRequest &job, NetworkResult &result)
 {
-    HealthRequest job;
-    while (xQueueReceive(healthRequests, &job, portMAX_DELAY) == pdPASS) {
-        String gymDisplay;
-        HealthResult result = {};
-        result.generation = job.generation;
-        result.status = checkAttendanceApi(job.endpoint, gymDisplay);
-        strlcpy(result.gymDisplay, gymDisplay.c_str(), sizeof(result.gymDisplay));
-        xQueueOverwrite(healthResults, &result);
-    }
-    vTaskDelete(nullptr);
-}
-
-void startHealthPolling()
-{
-    healthRequests = xQueueCreate(1, sizeof(HealthRequest));
-    healthResults = xQueueCreate(1, sizeof(HealthResult));
-    if (healthRequests && healthResults &&
-        xTaskCreate(pollHealth, "rfid-health", 8192, nullptr, 1, nullptr) == pdPASS) {
-        return;
-    }
-    if (healthRequests) vQueueDelete(healthRequests);
-    if (healthResults) vQueueDelete(healthResults);
-    healthRequests = nullptr;
-    healthResults = nullptr;
-    Serial.println("Could not start background attendance health checks.");
-}
-
-void sendAttendance(const char *reader, const char *uid)
-{
-    if (WiFi.status() != WL_CONNECTED) {
-        showScanMessage("WI-FI OFFLINE", true);
-        Serial.println("Attendance unavailable. Reconnect Wi-Fi and tap again.");
-        return;
-    }
-
     HTTPClient &request = attendanceRequest();
     request.setConnectTimeout(3000);
     request.setTimeout(3000);
-    if (!beginAttendanceRequest(request, attendanceEndpoint())) {
-        showScanMessage("TRY AGAIN", true);
-        Serial.println("Unable to open the Laravel attendance URL.");
-        return;
-    }
-    showScanMessage("CHECKING CARD", false);
+    if (!beginAttendanceRequest(request, job.endpoint)) return HTTPC_ERROR_CONNECTION_REFUSED;
 
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Content-Type", "application/json");
     request.addHeader("Accept", "application/json");
     const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result", gymDisplayHeader};
     request.collectHeaders(responseHeaders, 3);
-    const String payload = String("{\"reader\":\"") + reader + "\",\"uid\":\"" + uid + "\"}";
-    const unsigned long requestStartedAt = millis();
+    const String payload = String("{\"reader\":\"") + job.reader + "\",\"uid\":\"" + job.uid + "\"}";
     const int status = request.POST(payload);
-    const unsigned long responseTimeMs = millis() - requestStartedAt;
-    ++healthGeneration;
+    if (status > 0) {
+        strlcpy(result.welcomeName, request.header(responseHeaders[0]).c_str(), sizeof(result.welcomeName));
+        strlcpy(result.reason, request.header(responseHeaders[1]).c_str(), sizeof(result.reason));
+        strlcpy(result.gymDisplay, request.header(gymDisplayHeader).c_str(), sizeof(result.gymDisplay));
+    }
+    return status;
+}
+
+void runNetworkRequests(void *)
+{
+    NetworkRequest job;
+    unsigned long connectionGeneration = 0;
+    while (xQueueReceive(networkRequests, &job, portMAX_DELAY) == pdPASS) {
+        NetworkResult result = {};
+        result.generation = job.generation;
+        result.reader = job.reader;
+        const unsigned long startedAt = millis();
+        result.status = HTTPC_ERROR_NOT_CONNECTED;
+        bool posted = false;
+        if (job.generation == networkGeneration.load() && WiFi.status() == WL_CONNECTED) {
+            if (job.generation != connectionGeneration) {
+                resetAttendanceConnection();
+                connectionGeneration = job.generation;
+            }
+            if (job.reader) {
+                result.status = postAttendance(job, result);
+                posted = true;
+            } else {
+                String gymDisplay;
+                result.status = checkAttendanceApi(job.endpoint, gymDisplay);
+                strlcpy(result.gymDisplay, gymDisplay.c_str(), sizeof(result.gymDisplay));
+            }
+        }
+        xQueueSend(networkResults, &result, portMAX_DELAY);
+        if (posted) {
+            Serial.printf("Attendance HTTP %d in %lu ms\n", result.status, millis() - startedAt);
+            if (result.status < 0) {
+                Serial.println(HTTPClient::errorToString(result.status));
+            }
+            finishAttendanceRequest(attendanceRequest(), result.status);
+        }
+    }
+    vTaskDelete(nullptr);
+}
+
+void startNetworkRequests()
+{
+    networkRequests = xQueueCreate(2, sizeof(NetworkRequest));
+    networkResults = xQueueCreate(2, sizeof(NetworkResult));
+    if (networkRequests && networkResults &&
+        xTaskCreate(runNetworkRequests, "rfid-network", 8192, nullptr, 1, nullptr) == pdPASS) {
+        return;
+    }
+    if (networkRequests) vQueueDelete(networkRequests);
+    if (networkResults) vQueueDelete(networkResults);
+    networkRequests = nullptr;
+    networkResults = nullptr;
+    Serial.println("Could not start background attendance requests.");
+}
+
+void sendAttendance(const char *reader, const char *uid)
+{
+    if (WiFi.status() != WL_CONNECTED) {
+        showScanMessage("WI-FI OFFLINE", true);
+        return;
+    }
+    NetworkRequest job = {};
+    job.generation = networkGeneration.load();
+    job.reader = reader;
+    strlcpy(job.uid, uid, sizeof(job.uid));
+    strlcpy(job.endpoint, attendanceEndpoint(), sizeof(job.endpoint));
+    scanPending = networkRequests && xQueueSendToFront(networkRequests, &job, 0) == pdPASS;
+    showScanMessage(scanPending ? "CHECKING CARD" : "TRY AGAIN", !scanPending);
+}
+
+void showAttendanceResult(const NetworkResult &result)
+{
+    const int status = result.status;
     if (status <= 0 || status == HTTP_CODE_UNAUTHORIZED || status >= 500) {
         attendanceApiReady = false;
         lastApiCheckAt = millis();
-    }
-    if (status > 0) {
-        if (status == HTTP_CODE_OK) {
-            openDoor();
-        }
-        if (strcmp(reader, "ENTRY") == 0) {
-            updateGymDisplay(request.header(gymDisplayHeader));
-            const String result = request.header(responseHeaders[1]);
-            if (result == "account_deactivated") {
-                showEntryDenial(result);
-            } else if (!closedGymDisplay.isEmpty()) {
-                showIdleDisplay();
-                showEntryFeedback(status != HTTP_CODE_OK);
-            } else if (status == HTTP_CODE_OK) {
-                showWelcome(request.header(responseHeaders[0]));
-            } else if (!showEntryDenial(result)) {
-                showScanMessage("ACCESS DENIED", true);
-            }
-        } else {
-            showScanMessage(status == HTTP_CODE_OK ? "ACCESS GRANTED" : "ACCESS DENIED", status != HTTP_CODE_OK);
-        }
-        Serial.printf("Attendance HTTP %d in %lu ms: ", status, responseTimeMs);
-        Serial.println(request.getString());
-    } else {
         showScanMessage("TRY AGAIN", true);
-        Serial.printf("No attendance confirmation after %lu ms. Check the Laravel server before tapping again.\n",
-                      responseTimeMs);
+        return;
     }
-    request.end();
+    const bool granted = status == HTTP_CODE_OK;
+    if (granted) openDoor();
+    if (strcmp(result.reader, "ENTRY") != 0) {
+        showScanMessage(granted ? "ACCESS GRANTED" : "ACCESS DENIED", !granted);
+        return;
+    }
+    updateGymDisplay(result.gymDisplay);
+    if (strcmp(result.reason, "account_deactivated") == 0) {
+        showEntryDenial(result.reason);
+    } else if (!closedGymDisplay.isEmpty()) {
+        showIdleDisplay();
+        showEntryFeedback(!granted);
+    } else if (granted) {
+        showWelcome(result.welcomeName);
+    } else if (!showEntryDenial(result.reason)) {
+        showScanMessage("ACCESS DENIED", true);
+    }
 }
 
 void checkNetwork()
 {
     const bool connected = WiFi.status() == WL_CONNECTED;
     if (connected != wifiWasConnected) {
-        resetAttendanceConnection();
-        ++healthGeneration;
+        ++networkGeneration;
         wifiWasConnected = connected;
         attendanceApiReady = false;
         if (connected) {
@@ -334,15 +369,23 @@ void checkNetwork()
         }
     }
 
-    if (!healthRequests) {
+    if (!networkRequests) {
         return;
     }
 
-    HealthResult result;
-    if (xQueueReceive(healthResults, &result, 0) == pdPASS) {
+    NetworkResult result;
+    while (xQueueReceive(networkResults, &result, 0) == pdPASS) {
+        if (result.reader) {
+            scanPending = false;
+            if (result.generation == networkGeneration.load()) {
+                showAttendanceResult(result);
+            } else {
+                showScanMessage(connected ? "TRY AGAIN" : "WI-FI OFFLINE", true);
+            }
+            continue;
+        }
         healthPending = false;
-        // Ignore a result superseded by a scan or Wi-Fi change.
-        if (connected && result.generation == healthGeneration) {
+        if (connected && result.generation == networkGeneration.load()) {
             const bool ready = result.status == HTTP_CODE_OK;
             if (!ready || !attendanceApiReady) {
                 Serial.printf("Attendance API health HTTP: %d\n", result.status);
@@ -352,15 +395,26 @@ void checkNetwork()
             updateGymDisplay(result.gymDisplay);
         }
     }
-    if (!connected || healthPending || millis() - lastApiCheckAt < apiCheckInterval) {
+}
+
+void pollAttendanceHealth()
+{
+    if (!networkRequests || !wifiWasConnected || enrollingCard || scanPending || healthPending ||
+        millis() - lastApiCheckAt < apiCheckInterval) {
         return;
     }
 
-    HealthRequest job = {};
-    job.generation = healthGeneration;
+    NetworkRequest job = {};
+    job.generation = networkGeneration.load();
     strlcpy(job.endpoint, attendanceEndpoint(), sizeof(job.endpoint));
-    healthPending = xQueueSend(healthRequests, &job, 0) == pdPASS;
+    healthPending = xQueueSend(networkRequests, &job, 0) == pdPASS;
     if (healthPending) lastApiCheckAt = millis();
+}
+
+void setCardResponseTimeout(MFRC522 &device, uint16_t timerTicks)
+{
+    device.PCD_WriteRegister(MFRC522::TReloadRegH, static_cast<uint8_t>(timerTicks >> 8));
+    device.PCD_WriteRegister(MFRC522::TReloadRegL, static_cast<uint8_t>(timerTicks));
 }
 
 void printCard(Reader &reader)
@@ -373,7 +427,15 @@ void printCard(Reader &reader)
     // Energize one reader at a time so their RF fields do not overlap.
     device.PCD_AntennaOn();
     delay(10);
-    if (!device.PICC_IsNewCardPresent() || !device.PICC_ReadCardSerial()) {
+    setCardResponseTimeout(device, cardProbeTimerTicks);
+    if (!device.PICC_IsNewCardPresent()) {
+        device.PCD_AntennaOff();
+        return;
+    }
+
+    // Keep the library's longer timeout for selecting cards, including multi-part UIDs.
+    setCardResponseTimeout(device, cardSelectTimerTicks);
+    if (!device.PICC_ReadCardSerial()) {
         device.PCD_AntennaOff();
         return;
     }
@@ -382,8 +444,11 @@ void printCard(Reader &reader)
     for (uint8_t index = 0; index < device.uid.size; ++index) {
         snprintf(uid + 2 * index, 3, "%02X", static_cast<unsigned int>(device.uid.uidByte[index]));
     }
+    setCardResponseTimeout(device, cardProbeTimerTicks);
     device.PICC_HaltA();
     device.PCD_AntennaOff();
+
+    if (scanPending && !enrollingCard) return;
 
     const unsigned long scannedAt = millis();
     const bool repeated = strcmp(uid, reader.lastUid) == 0 && scannedAt - reader.lastScanAt < 2500;
@@ -441,13 +506,13 @@ void setup()
 
     Serial.println("Tap an RFID card or keyfob.");
     connectSavedWifi();
-    startHealthPolling();
+    startNetworkRequests();
     Serial.println("Connecting to Wi-Fi. RFID scanning remains available.");
 }
 
 void loop()
 {
-    if (showingMessage && millis() - messageStartedAt >= messageDuration) {
+    if (showingMessage && !scanPending && millis() - messageStartedAt >= messageDuration) {
         showIdleDisplay();
     }
 
@@ -470,17 +535,16 @@ void loop()
     if (wifiSetupInProgress()) {
         if (wifiWasConnected) {
             wifiWasConnected = false;
-            ++healthGeneration;
+            ++networkGeneration;
         }
         delay(20);
         return;
     }
-    if (!enrollingCard) {
-        checkNetwork();
-    }
+    checkNetwork();
     for (auto &reader : readers) {
         printCard(reader);
     }
+    pollAttendanceHealth();
 
-    delay(20);
+    delay(1);
 }

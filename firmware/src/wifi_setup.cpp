@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <HTTPClient.h>
 #include <Preferences.h>
+#include <StreamString.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <time.h>
@@ -14,13 +15,32 @@
 namespace {
 constexpr unsigned long connectTimeoutMs = 18000;
 constexpr unsigned long frameTimeoutMs = 3000;
-constexpr unsigned long attendanceReuseWindowMs = 3000;
+// Let scans reuse the connection refreshed by the 15-second health poll.
+constexpr unsigned long attendanceReuseWindowMs = 25000;
 constexpr size_t maxFrameLength = 2 * (32 + 64 + maxAttendanceEndpointLength) + 2;
 
 struct Credentials {
     char ssid[33] = {};
     char password[65] = {};
     char endpoint[maxAttendanceEndpointLength + 1] = {};
+};
+
+class AttendanceTlsClient final : public WiFiClientSecure {
+public:
+    int connect(const char *host, uint16_t port, int32_t timeout) override
+    {
+        const unsigned long startedAt = millis();
+        const int result = WiFiClientSecure::connect(host, port, timeout);
+        Serial.printf("RFID DNS/TCP/TLS: %lu ms, Wi-Fi signal: %ld dBm (%s)\n",
+                      millis() - startedAt, static_cast<long>(WiFi.RSSI()), result ? "connected" : "failed");
+        if (!result) {
+            char errorMessage[96];
+            if (lastError(errorMessage, sizeof(errorMessage)) != 0) {
+                Serial.printf("RFID TLS error: %s\n", errorMessage);
+            }
+        }
+        return result;
+    }
 };
 
 Credentials current;
@@ -31,9 +51,9 @@ bool receiving = false;
 bool connecting = false;
 unsigned long frameStartedAt = 0;
 unsigned long connectionStartedAt = 0;
-WiFiClientSecure attendanceTls;
+AttendanceTlsClient attendanceTls;
 HTTPClient sharedAttendanceRequest;
-unsigned long lastAttendanceRequestAt = 0;
+unsigned long lastAttendanceRequestFinishedAt = 0;
 
 int hexValue(char value)
 {
@@ -177,36 +197,57 @@ void resetAttendanceConnection()
 
 bool beginAttendanceRequest(HTTPClient &request, const String &url, bool reuseConnection)
 {
+    if (url.isEmpty()) {
+        Serial.println("RFID attendance URL is missing.");
+        return false;
+    }
     request.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     const bool secure = usesHttps(url);
     request.setReuse(secure && reuseConnection);
     if (!secure) return request.begin(url);
 
 #if __has_include("rfid_root_ca.h")
-    if (!clockIsReady() || rfidRootCa[0] == '\0') return false;
+    if (!clockIsReady()) {
+        Serial.println("RFID HTTPS is waiting for time synchronization.");
+        return false;
+    }
+    if (rfidRootCa[0] == '\0') {
+        Serial.println("RFID HTTPS root CA is empty.");
+        return false;
+    }
     if (!reuseConnection) return request.begin(url, rfidRootCa);
-    const unsigned long now = millis();
-    if (now - lastAttendanceRequestAt >= attendanceReuseWindowMs) resetAttendanceConnection();
-    lastAttendanceRequestAt = now;
+    if (millis() - lastAttendanceRequestFinishedAt >= attendanceReuseWindowMs) resetAttendanceConnection();
     attendanceTls.setCACert(rfidRootCa);
+    attendanceTls.setHandshakeTimeout(3);
     return request.begin(attendanceTls, url);
 #else
+    Serial.println("RFID HTTPS root CA is missing.");
     return false;
 #endif
 }
 
-static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullptr)
+void finishAttendanceRequest(HTTPClient &request, int status)
+{
+    StreamString body;
+    if (status <= 0 || request.writeToStream(&body) < 0) resetAttendanceConnection();
+    request.end();
+    lastAttendanceRequestFinishedAt = millis();
+}
+
+static int checkAttendanceApiAt(HTTPClient &request, const char *endpoint, String *gymDisplay, bool reuseConnection)
 {
     String healthUrl = endpoint;
     const int lastSlash = healthUrl.lastIndexOf('/');
-    if (lastSlash < 0 || !healthUrl.endsWith("/rfid/scans")) return -1;
+    if (lastSlash < 0 || !healthUrl.endsWith("/rfid/scans")) {
+        Serial.println("RFID attendance URL must end in /rfid/scans.");
+        return HTTPC_ERROR_CONNECTION_REFUSED;
+    }
     healthUrl.remove(lastSlash + 1);
     healthUrl += "health";
 
-    HTTPClient request;
     request.setConnectTimeout(2500);
     request.setTimeout(2500);
-    if (!beginAttendanceRequest(request, healthUrl, false)) return -1;
+    if (!beginAttendanceRequest(request, healthUrl, reuseConnection)) return HTTPC_ERROR_CONNECTION_REFUSED;
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Accept", "application/json");
     const char *headers[] = {gymDisplayHeader};
@@ -215,14 +256,17 @@ static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullp
     if (result == HTTP_CODE_OK && gymDisplay != nullptr) {
         *gymDisplay = request.header(gymDisplayHeader);
     }
-    if (result > 0) request.getString();
-    request.end();
+    if (reuseConnection) {
+        finishAttendanceRequest(request, result);
+    } else {
+        request.end();
+    }
     return result;
 }
 
 int checkAttendanceApi(const char *endpoint, String &gymDisplay)
 {
-    return checkAttendanceApiAt(endpoint, &gymDisplay);
+    return checkAttendanceApiAt(attendanceRequest(), endpoint, &gymDisplay, true);
 }
 
 void connectSavedWifi()
@@ -241,6 +285,7 @@ void connectSavedWifi()
 
     WiFi.persistent(false);
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
     WiFi.setAutoReconnect(true);
     connectWifi(current);
     if (usesHttps(serverAttendanceUrl)) configTime(0, 0, "pool.ntp.org", "time.google.com");
@@ -288,7 +333,9 @@ bool wifiSetupInProgress()
     const bool awaitingClock = connected && usesHttps(candidate.endpoint) && !clockIsReady();
     if ((!connected || awaitingClock) && millis() - connectionStartedAt < connectTimeoutMs) return true;
 
-    const int serverStatus = connected ? checkAttendanceApiAt(candidate.endpoint) : -1;
+    HTTPClient request;
+    const int serverStatus = connected ?
+        checkAttendanceApiAt(request, candidate.endpoint, nullptr, false) : HTTPC_ERROR_NOT_CONNECTED;
     bool saved = false;
     if (serverStatus == HTTP_CODE_OK) {
         Preferences preferences;
