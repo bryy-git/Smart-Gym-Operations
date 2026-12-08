@@ -13,7 +13,6 @@ use App\Services\GymHoursService;
 use App\Services\RfidEnrollmentService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -82,6 +81,7 @@ class RfidAttendanceController extends Controller
             return response()->json(['message' => 'RFID device authorization failed.'], 401);
         }
 
+        $startedAt = hrtime(true);
         $gymDisplay = null;
         try {
             $scan = $request->validate([
@@ -89,10 +89,15 @@ class RfidAttendanceController extends Controller
                 'reader' => ['required', 'in:ENTRY,EXIT'],
             ]);
 
-            $gymDisplay = $scan['reader'] === 'ENTRY' ? $this->gymDisplay() : null;
-            $response = DB::transaction(function () use ($scan, $attendanceService, $enrollments, $gymDisplay): JsonResponse {
-                $member = Member::query()->where('rfid_uid', $scan['uid'])->lockForUpdate()->first();
-                $teamAccount = User::query()->where('rfid_uid', $scan['uid'])->lockForUpdate()->first();
+            // checkIn/checkOut already use their own member-locked
+            // transactions. Avoid wrapping the whole RFID decision in a
+            // second transaction, which can hold locks and trigger retries.
+            $response = (function () use ($scan, $attendanceService, $enrollments, &$gymDisplay): JsonResponse {
+                // The attendance service owns the member row lock for check-in
+                // and check-out. Avoid holding a redundant lock here while
+                // doing the rest of the RFID decision flow.
+                $member = Member::query()->where('rfid_uid', $scan['uid'])->first();
+                $teamAccount = User::query()->where('rfid_uid', $scan['uid'])->first();
                 if ($member === null && $teamAccount === null && $enrollments->capture($scan['uid'])) {
                     return response()->json(['message' => 'Card captured for registration.'], 202)
                         ->header('X-RFID-Result', 'enrollment_captured');
@@ -113,6 +118,8 @@ class RfidAttendanceController extends Controller
                     return response()->json(['message' => 'RFID card is unregistered.'], 404)
                         ->header('X-RFID-Result', 'card_not_registered');
                 }
+
+                $gymDisplay = $scan['reader'] === 'ENTRY' ? $this->gymDisplay() : null;
 
                 if ($scan['reader'] === 'ENTRY') {
                     if ($gymDisplay !== 'OPEN') {
@@ -136,7 +143,7 @@ class RfidAttendanceController extends Controller
                 $attendance = $attendanceService->checkOut($openVisit);
 
                 return response()->json(['message' => 'Checked out.', 'attendance_id' => $attendance->getKey()]);
-            }, 3);
+            })();
         } catch (DeactivatedAccountException $exception) {
             $response = response()->json(['message' => $exception->getMessage()], 422)
                 ->header('X-RFID-Result', 'account_deactivated');
@@ -154,6 +161,6 @@ class RfidAttendanceController extends Controller
             $response->header(self::GYM_DISPLAY_HEADER, $gymDisplay);
         }
 
-        return $response;
+        return $response->header('X-RFID-Server-Ms', (string) round((hrtime(true) - $startedAt) / 1_000_000));
     }
 }

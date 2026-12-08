@@ -245,8 +245,8 @@ static int checkAttendanceApiAt(HTTPClient &request, const char *endpoint, Strin
     healthUrl.remove(lastSlash + 1);
     healthUrl += "health";
 
-    request.setConnectTimeout(2500);
-    request.setTimeout(2500);
+    request.setConnectTimeout(rfidHttpConnectTimeoutMs);
+    request.setTimeout(rfidHttpResponseTimeoutMs);
     if (!beginAttendanceRequest(request, healthUrl, reuseConnection)) return HTTPC_ERROR_CONNECTION_REFUSED;
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Accept", "application/json");

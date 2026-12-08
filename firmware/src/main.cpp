@@ -228,6 +228,7 @@ struct NetworkResult {
     char welcomeName[16];
     char reason[32];
     char gymDisplay[40];
+    char serverMs[16];
 };
 
 QueueHandle_t networkRequests = nullptr;
@@ -239,23 +240,23 @@ bool scanPending = false;
 int postAttendance(const NetworkRequest &job, NetworkResult &result)
 {
     HTTPClient &request = attendanceRequest();
-    request.setConnectTimeout(3000);
-    request.setTimeout(3000);
-    // Hostinger may close the keep-alive connection before the next scan.
-    // Use a fresh request so a stale TLS socket cannot add repeated timeouts.
-    if (!beginAttendanceRequest(request, job.endpoint, false)) return HTTPC_ERROR_CONNECTION_REFUSED;
+    request.setConnectTimeout(rfidHttpConnectTimeoutMs);
+    request.setTimeout(rfidHttpResponseTimeoutMs);
+    // Reuse the TLS connection refreshed by the health poll when it is still open.
+    if (!beginAttendanceRequest(request, job.endpoint, true)) return HTTPC_ERROR_CONNECTION_REFUSED;
 
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Content-Type", "application/json");
     request.addHeader("Accept", "application/json");
-    const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result", gymDisplayHeader};
-    request.collectHeaders(responseHeaders, 3);
+    const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result", gymDisplayHeader, "X-RFID-Server-Ms"};
+    request.collectHeaders(responseHeaders, 4);
     const String payload = String("{\"reader\":\"") + job.reader + "\",\"uid\":\"" + job.uid + "\"}";
     const int status = request.POST(payload);
     if (status > 0) {
         strlcpy(result.welcomeName, request.header(responseHeaders[0]).c_str(), sizeof(result.welcomeName));
         strlcpy(result.reason, request.header(responseHeaders[1]).c_str(), sizeof(result.reason));
         strlcpy(result.gymDisplay, request.header(gymDisplayHeader).c_str(), sizeof(result.gymDisplay));
+        strlcpy(result.serverMs, request.header(responseHeaders[3]).c_str(), sizeof(result.serverMs));
     }
     return status;
 }
@@ -287,7 +288,9 @@ void runNetworkRequests(void *)
         }
         xQueueSend(networkResults, &result, portMAX_DELAY);
         if (posted) {
-            Serial.printf("Attendance HTTP %d in %lu ms\n", result.status, millis() - startedAt);
+            Serial.printf("Attendance HTTP %d in %lu ms (server %s ms)\n",
+                          result.status, millis() - startedAt,
+                          result.serverMs[0] ? result.serverMs : "unknown");
             if (result.status < 0) {
                 Serial.println(HTTPClient::errorToString(result.status));
             }
@@ -453,7 +456,8 @@ void printCard(Reader &reader)
     if (scanPending && !enrollingCard) return;
 
     const unsigned long scannedAt = millis();
-    const bool repeated = strcmp(uid, reader.lastUid) == 0 && scannedAt - reader.lastScanAt < 2500;
+    const bool repeated = strcmp(uid, reader.lastUid) == 0 &&
+        scannedAt - reader.lastScanAt < rfidDuplicateScanWindowMs;
     strcpy(reader.lastUid, uid);
     reader.lastScanAt = scannedAt;
     if (repeated && !enrollingCard) {
