@@ -241,7 +241,9 @@ int postAttendance(const NetworkRequest &job, NetworkResult &result)
     HTTPClient &request = attendanceRequest();
     request.setConnectTimeout(3000);
     request.setTimeout(3000);
-    if (!beginAttendanceRequest(request, job.endpoint)) return HTTPC_ERROR_CONNECTION_REFUSED;
+    // Hostinger may close the keep-alive connection before the next scan.
+    // Use a fresh request so a stale TLS socket cannot add repeated timeouts.
+    if (!beginAttendanceRequest(request, job.endpoint, false)) return HTTPC_ERROR_CONNECTION_REFUSED;
 
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Content-Type", "application/json");
@@ -507,6 +509,8 @@ void setup()
     Serial.println("Tap an RFID card or keyfob.");
     connectSavedWifi();
     startNetworkRequests();
+    Serial.print("Attendance endpoint: ");
+    Serial.println(attendanceEndpoint());
     Serial.println("Connecting to Wi-Fi. RFID scanning remains available.");
 }
 
