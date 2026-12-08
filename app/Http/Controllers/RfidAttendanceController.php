@@ -89,10 +89,11 @@ class RfidAttendanceController extends Controller
                 'reader' => ['required', 'in:ENTRY,EXIT'],
             ]);
 
+            $gymDisplay = $scan['reader'] === 'ENTRY' ? $this->gymDisplay() : null;
             // checkIn/checkOut already use their own member-locked
             // transactions. Avoid wrapping the whole RFID decision in a
             // second transaction, which can hold locks and trigger retries.
-            $response = (function () use ($scan, $attendanceService, $enrollments, &$gymDisplay): JsonResponse {
+            $response = (function () use ($scan, $attendanceService, $enrollments, $gymDisplay): JsonResponse {
                 // The attendance service owns the member row lock for check-in
                 // and check-out. Avoid holding a redundant lock here while
                 // doing the rest of the RFID decision flow.
@@ -118,8 +119,6 @@ class RfidAttendanceController extends Controller
                     return response()->json(['message' => 'RFID card is unregistered.'], 404)
                         ->header('X-RFID-Result', 'card_not_registered');
                 }
-
-                $gymDisplay = $scan['reader'] === 'ENTRY' ? $this->gymDisplay() : null;
 
                 if ($scan['reader'] === 'ENTRY') {
                     if ($gymDisplay !== 'OPEN') {
