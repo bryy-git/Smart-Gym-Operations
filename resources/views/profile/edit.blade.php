@@ -63,7 +63,7 @@
             <div class="section-heading">
                 <div>
                     <h2>Change password</h2>
-                    <p>Use a unique password with at least 12 characters.</p>
+                    <p id="new-password-help">Use at least 8 characters, including a letter and a number.</p>
                 </div>
             </div>
             <div class="profile-fields-grid">
@@ -73,11 +73,11 @@
                 </div>
                 <div class="field">
                     <label for="new_password">New password</label>
-                    <input id="new_password" name="password" type="password" required autocomplete="new-password">
+                    <input id="new_password" name="password" type="password" required minlength="8" autocomplete="new-password" aria-describedby="new-password-help">
                 </div>
                 <div class="field">
                     <label for="password_confirmation">Confirm new password</label>
-                    <input id="password_confirmation" name="password_confirmation" type="password" required autocomplete="new-password">
+                    <input id="password_confirmation" name="password_confirmation" type="password" required minlength="8" autocomplete="new-password">
                 </div>
             </div>
             <div class="profile-form-actions">

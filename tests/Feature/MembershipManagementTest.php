@@ -202,6 +202,26 @@ class MembershipManagementTest extends BaseTestCase
         $this->assertDatabaseCount('membership_plans', 1);
     }
 
+    public function test_membership_history_can_focus_one_owned_membership_from_a_notification(): void
+    {
+        $user = $this->makeUser('Member', 'history-owner@example.test');
+        $otherUser = $this->makeUser('Member', 'other-history-owner@example.test');
+        $member = $this->makeMember($user);
+        $other = $this->makeMember($otherUser);
+        $plan = $this->makePlan('Standard');
+        $first = $this->makeMembership($member, $plan);
+        $second = $this->makeMembership($member, $plan, '2026-02-01', '2026-02-28');
+        $private = $this->makeMembership($other, $plan);
+
+        $this->actingAs($user)->get(route('member.memberships.index', ['membership' => $first->getKey()]))
+            ->assertOk()
+            ->assertSee('View full membership history')
+            ->assertViewHas('memberships', fn ($memberships) => $memberships->getCollection()->modelKeys() === [$first->getKey()]);
+        $this->get(route('member.memberships.index', ['membership' => $private->getKey()]))
+            ->assertOk()
+            ->assertViewHas('memberships', fn ($memberships) => $memberships->getCollection()->modelKeys() === [$second->getKey(), $first->getKey()]);
+    }
+
     public function test_member_purchase_request_is_scoped_and_inactive_plans_cannot_be_requested(): void
     {
         $user = $this->makeUser('Member', 'member@example.test');

@@ -340,7 +340,7 @@ class DashboardTest extends TestCase
             'last_name' => 'Desk',
             'email' => 'front-desk@example.test',
             'role' => 'Staff',
-            'password' => 'temporary-test-password',
+            'password' => 'Gympass1',
             'rfid_uid' => '',
         ])->assertRedirect($settings)->assertSessionHas('status', 'Team account created.');
         $this->get($settings)->assertOk()->assertSeeText('front-desk@example.test');
@@ -370,7 +370,7 @@ class DashboardTest extends TestCase
             'last_name' => 'Account',
             'email' => 'audit-team@example.test',
             'role' => 'Staff',
-            'password' => 'temporary-test-password',
+            'password' => 'Gympass1',
         ])->assertRedirect($teamAccess);
         $created = User::query()->where('email', 'audit-team@example.test')->sole();
         $this->assertDatabaseHas('activity_logs', [
@@ -745,7 +745,8 @@ class DashboardTest extends TestCase
             ->assertSeeInOrder(['Membership</h2>', 'Gym Hours Today', 'Gym Occupancy</h2>', 'Attendance activity', 'Recent visits'], false)
             ->assertDontSeeText('Typical Gym Crowd')
             ->assertSee('href="'.route('member.attendance.index').'#member-attendance-session"', false)
-            ->assertSeeText('2 active days · 4 h 0 min at the gym')
+            ->assertDontSeeText('2 gym days in 2026')
+            ->assertDontSeeText('4 h 0 min at the gym')
             ->assertSeeText('4 visits in the last 30 days')
             ->assertSee('Nov 28, 2026 12:45 AM')
             ->assertDontSee('datetime="2026-11-27T16:00:00+08:00"', false);
@@ -835,25 +836,26 @@ class DashboardTest extends TestCase
                     && $days[377]['date']->toDateString() === '2013-01-06'
                     && count(array_filter($days, fn ($day) => ! $day['outside'])) === 366;
             })
-            ->assertSee('Wednesday, Feb 29, 2012 - 1 hour')
-            ->assertSee('Monday, Dec 31, 2012 - 1 hour');
+            ->assertSee('Wednesday, Feb 29, 2012 - Gym day')
+            ->assertSee('Monday, Dec 31, 2012 - Gym day');
 
         $this->get(route('member.dashboard', ['attendance_year' => 2013]))
             ->assertOk()
-            ->assertSee('No gym time recorded in 2013.');
+            ->assertSee('No visits recorded in 2013.');
     }
 
-    public function test_member_dashboard_calendar_totals_completed_gym_time_by_manila_date(): void
+    public function test_member_dashboard_calendar_marks_one_gym_day_per_manila_check_in_date(): void
     {
-        Carbon::setTestNow('2026-01-01 15:00:00');
-        $user = $this->makeUser('Member', 'gym-time@example.test');
+        Carbon::setTestNow('2026-01-03 15:00:00');
+        $user = $this->makeUser('Member', 'gym-days@example.test');
         $member = $this->makeMember($user, 'Taylor', 'Member', 'Active');
 
         foreach ([
             ['2025-12-31 15:30:00', '2025-12-31 16:45:00'],
             ['2025-12-31 16:15:00', '2025-12-31 16:30:00'],
             ['2026-01-01 02:00:00', '2026-01-01 03:30:00'],
-            ['2026-01-01 04:00:00', null],
+            ['2026-01-02 04:00:00', null],
+            ['2026-01-03 16:30:00', null],
         ] as [$checkIn, $checkOut]) {
             $member->attendances()->create([
                 'check_in_at' => $checkIn,
@@ -862,13 +864,25 @@ class DashboardTest extends TestCase
             ]);
         }
 
+        $otherUser = $this->makeUser('Member', 'other-gym-days@example.test');
+        $other = $this->makeMember($otherUser, 'Other', 'Member', 'Active');
+        $other->attendances()->create([
+            'check_in_at' => '2026-01-03 08:00:00',
+            'attendance_source' => 'Member self-service',
+        ]);
+
         $this->actingAs($user)->get(route('member.dashboard'))
             ->assertOk()
-            ->assertSee('member-calendar-level-3" role="listitem" title="Thursday, Jan 1, 2026 - 2 hours 15 minutes"', false);
+            ->assertViewHas('calendar', fn (array $calendar): bool => count(array_filter($calendar['days'], fn ($day) => $day['visited'])) === 2)
+            ->assertSee('member-calendar-visited" role="listitem" title="Thursday, Jan 1, 2026 - Gym day"', false)
+            ->assertSee('member-calendar-visited" role="listitem" title="Friday, Jan 2, 2026 - Gym day"', false)
+            ->assertSee('member-calendar-no-visit" role="listitem" title="Saturday, Jan 3, 2026 - No visit yet"', false)
+            ->assertSee('member-calendar-upcoming" role="listitem" title="Sunday, Jan 4, 2026 - Upcoming"', false);
 
         $this->get(route('member.dashboard', ['attendance_year' => 2025]))
             ->assertOk()
-            ->assertSee('member-calendar-level-1" role="listitem" title="Wednesday, Dec 31, 2025 - 30 minutes"', false);
+            ->assertSee('member-calendar-visited" role="listitem" title="Wednesday, Dec 31, 2025 - Gym day"', false)
+            ->assertDontSee('member-calendar-upcoming');
     }
 
     public function test_member_dashboard_handles_upcoming_expired_and_unlinked_accounts(): void

@@ -77,7 +77,7 @@ class ProfileController extends Controller
             'password' => [
                 'required',
                 'string',
-                Password::min(12),
+                Password::default(),
                 'confirmed',
                 'different:current_password',
             ],

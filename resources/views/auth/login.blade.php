@@ -33,7 +33,7 @@
                     @enderror
                 </div>
                 <button type="submit" data-loading-label="Signing in...">Log in</button>
-                <p class="auth-help"><a href="{{ route('password.request') }}">Forgot your password?</a></p>
+                <p class="auth-help">Don’t have an account? <a href="{{ route('applications.create') }}">Sign up</a></p>
             </form>
         </section>
     </div>

@@ -9,7 +9,10 @@
             <h1>Members</h1>
             <p>Manage member profiles and their accounts.</p>
         </div>
-        <a class="record-directory-button record-directory-primary" href="{{ route($routePrefix.'members.create') }}">Add member</a>
+        <div class="button-row">
+            <a class="record-directory-button" href="{{ route($routePrefix.'applications.index') }}">Online applications</a>
+            <a class="record-directory-button record-directory-primary" href="{{ route($routePrefix.'members.create') }}">Add member</a>
+        </div>
     </header>
 
     <dl class="record-directory-summary" aria-label="Member overview">

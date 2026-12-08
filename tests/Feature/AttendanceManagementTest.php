@@ -153,7 +153,7 @@ class AttendanceManagementTest extends BaseTestCase
         $member->save();
         $account = [
             'first_name' => 'Rosa', 'last_name' => 'Reyes', 'email' => 'door-admin@example.test',
-            'role' => 'Admin', 'password' => 'temporary-password',
+            'role' => 'Admin', 'password' => 'Gympass1',
         ];
 
         $this->actingAs($admin)->post(route('admin.settings.team-access.store'), $account + ['rfid_uid' => 'AA467283'])
@@ -238,6 +238,15 @@ class AttendanceManagementTest extends BaseTestCase
         Carbon::setTestNow(now()->addSeconds(26));
         $this->getJson($expiring)->assertOk()->assertExactJson(['status' => 'expired']);
         $this->postJson($staffStart)->assertCreated();
+    }
+
+    public function test_rfid_setup_uses_the_configured_https_attendance_endpoint(): void
+    {
+        config(['app.url' => 'https://gym.example.test']);
+        $admin = $this->makeUser('Admin', 'rfid-setup-admin@example.test');
+
+        $this->actingAs($admin)->get(route('admin.settings.rfid-device'))->assertOk()
+            ->assertSee('data-attendance-endpoint="https://gym.example.test/api/rfid/scans"', false);
     }
 
     public function test_rfid_entry_and_exit_record_one_visit_for_a_registered_card(): void

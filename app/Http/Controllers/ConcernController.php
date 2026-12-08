@@ -140,7 +140,7 @@ class ConcernController extends Controller
 
             $summary = $statusChanged ? 'is now '.$record->status : 'received a reply';
             $notifications->create($record->member->user, 'Concern update', 'Concern #'.$record->id.' updated',
-                'Your concern #'.$record->id.' '.$summary.'. Open My Concerns to view the update.');
+                'Your concern #'.$record->id.' '.$summary.'. Open My Concerns to view the update.', relatedRecordId: $record->getKey());
             ActivityLog::record($request, $statusChanged ? 'Concern marked '.$record->status : 'Concern reply sent', 'Concern', ActivityLog::details([
                 'Subject' => $record->subject,
                 'Status' => $record->status,

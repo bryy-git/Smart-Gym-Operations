@@ -67,18 +67,22 @@ class OperatingScheduleController extends Controller
             'day_of_week' => ['required', 'integer', 'between:1,7'],
             'opening_time' => ['required', 'date_format:H:i'],
             'closing_time' => ['required', 'date_format:H:i', 'after:opening_time'],
+            'closed' => ['nullable', 'boolean'],
         ]);
         $dayOfWeek = (int) $validated['day_of_week'];
+        $isOpen = ! $request->boolean('closed');
 
-        DB::transaction(function () use ($dayOfWeek, $validated, $request): void {
+        DB::transaction(function () use ($dayOfWeek, $validated, $request, $isOpen): void {
             $daySchedules = $this->lockDaySchedules($dayOfWeek);
-            $this->ensureNoOverlap($daySchedules, $validated['opening_time'], $validated['closing_time']);
+            if ($isOpen) {
+                $this->ensureNoOverlap($daySchedules, $validated['opening_time'], $validated['closing_time']);
+            }
 
             $schedule = OperatingSchedule::query()->create([
                 'day_of_week' => $dayOfWeek,
                 'opening_time' => $validated['opening_time'],
                 'closing_time' => $validated['closing_time'],
-                'is_open' => true,
+                'is_open' => $isOpen,
                 'updated_by' => $request->user()->user_id,
                 'updated_at' => now(),
             ]);

@@ -8,6 +8,7 @@
         </div>
         {{ $filters ?? '' }}
     </div>
+    {{ $summary ?? '' }}
     @if ($records->isEmpty())
         <div class="record-directory-empty">
             @if ($records->total() > 0)

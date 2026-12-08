@@ -2,11 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
+use App\Models\ActivityLog;
+use App\Models\Member;
 use App\Services\PasswordResetService;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
 
@@ -14,51 +15,50 @@ class PasswordResetController extends Controller
 {
     public function __construct(private readonly PasswordResetService $passwordResetService) {}
 
-    public function create(): View
+    public function memberReset(Request $request, Member $member): Response
     {
-        return view('auth.forgot-password');
+        $member->load('user');
+        abort_unless($member->user?->role === 'Member' && $member->user->account_status === 'Active', 404);
+        $audience = strtolower($request->user()->role);
+
+        return response()->view('members.password-reset', [
+            'member' => $member,
+            'layout' => 'layouts.'.$audience,
+            'routePrefix' => $audience.'.',
+            'resetCode' => $request->session()->pull('member_reset_code.'.$member->getKey()),
+        ])->header('Cache-Control', 'no-store');
     }
 
-    public function storeLink(Request $request): RedirectResponse
+    public function issueForMember(Request $request, Member $member): RedirectResponse
     {
-        $validated = $request->validate([
-            'email' => ['required', 'email', 'max:190'],
+        $member->load('user');
+        abort_unless($member->user?->role === 'Member' && $member->user->account_status === 'Active', 404);
+        $request->validate([
+            'identity_confirmed' => ['required', 'accepted'],
         ]);
 
-        $user = User::query()
-            ->where('email', trim($validated['email']))
-            ->where('account_status', 'Active')
-            ->first();
+        ActivityLog::record($request, 'Member password reset requested', 'Member', 'Staff-assisted password reset.', $member);
+        $code = $this->passwordResetService->issue($member->user);
 
-        if ($user !== null) {
-            $token = $this->passwordResetService->issue($user);
-            $user->notify(new ResetPassword($token));
-        }
-
-        return back()->with(
-            'status',
-            'If an active account exists for that email address, a password reset link has been sent.',
-        );
+        return redirect()->route(strtolower($request->user()->role).'.members.password-reset', $member)
+            ->with('member_reset_code.'.$member->getKey(), $code);
     }
 
-    public function edit(Request $request, string $token): View
+    public function edit(): View
     {
-        $validated = $request->validate([
-            'email' => ['required', 'email', 'max:190'],
-        ]);
-
-        return view('auth.reset-password', [
-            'token' => $token,
-            'email' => $validated['email'],
-        ]);
+        return view('auth.reset-password');
     }
 
     public function update(Request $request): RedirectResponse
     {
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:190'],
-            'token' => ['required', 'string', 'size:64'],
-            'password' => ['required', 'string', Password::min(12), 'confirmed'],
+            'token' => ['required', 'string', 'alpha_num:ascii', 'size:64'],
+            'password' => ['bail', 'required', 'string', Password::default(), 'confirmed', 'max:72', function ($attribute, $value, $fail): void {
+                if (strlen($value) > 72) {
+                    $fail('The password is too long. Use a shorter password.');
+                }
+            }],
         ]);
 
         if (! $this->passwordResetService->reset(
@@ -69,7 +69,7 @@ class PasswordResetController extends Controller
             return back()
                 ->withInput($request->only('email'))
                 ->withErrors([
-                    'token' => 'This password reset link is invalid or has expired.',
+                    'token' => 'This password reset code is invalid or has expired.',
                 ]);
         }
 

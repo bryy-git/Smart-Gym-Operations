@@ -2,10 +2,9 @@
 
 namespace App\Providers;
 
-use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Pagination\Paginator;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\Rules\Password;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -23,12 +22,6 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Paginator::useBootstrapFive();
-
-        ResetPassword::createUrlUsing(
-            fn (User $user, string $token): string => route('password.reset', [
-                'token' => $token,
-                'email' => $user->email,
-            ]),
-        );
+        Password::defaults(fn (): Password => Password::min(8)->letters()->numbers());
     }
 }

@@ -1,3 +1,4 @@
 /.pio/
 /platformio.local.ini
 /include/network_config.h
+/include/rfid_root_ca.h

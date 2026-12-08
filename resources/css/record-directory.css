@@ -48,6 +48,11 @@
 .record-directory-summary dt { color: var(--directory-muted); font-size: .875rem; font-weight: 550; }
 .record-directory-summary dd { font-size: clamp(1.5rem, 2.6vw, 2rem); font-weight: 740; line-height: 1.25; font-variant-numeric: tabular-nums; margin-top: .25rem; }
 
+.payment-plan-summary { border-top: 1px solid var(--directory-border); gap: .7rem; }
+.payment-plan-summary p { color: var(--directory-muted); font-size: .875rem; }
+.record-directory .payment-plan-counts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
+.payment-plan-counts > div { min-width: 0; background: var(--directory-control); overflow-wrap: anywhere; }
+
 .record-directory-panel { min-width: 0; }
 .record-directory-toolbar { display: grid; gap: 1rem; padding: clamp(1rem, 2vw, 1.35rem); }
 .record-directory-list-heading { display: flex; align-items: baseline; gap: .35rem 1rem; justify-content: space-between; flex-wrap: wrap; }

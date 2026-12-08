@@ -19,6 +19,7 @@ class Notification extends Model
         'notification_type',
         'title',
         'message',
+        'related_record_id',
         'is_read',
         'created_at',
     ];
@@ -26,6 +27,7 @@ class Notification extends Model
     protected function casts(): array
     {
         return [
+            'related_record_id' => 'integer',
             'is_read' => 'boolean',
             'created_at' => 'datetime',
         ];

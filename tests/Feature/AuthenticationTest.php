@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\DeliverNotificationEmail;
 use App\Models\Member;
+use App\Models\OnlineApplication;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
+use App\Services\PasswordResetService;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
@@ -37,6 +40,41 @@ class AuthenticationTest extends TestCase
         });
 
         $this->createActivityLogsTable();
+
+        Schema::create('notifications', function (Blueprint $table): void {
+            $table->bigIncrements('notification_id');
+            $table->foreignId('user_id')->constrained('users', 'user_id');
+            $table->string('notification_type', 80);
+            $table->string('title', 180);
+            $table->text('message');
+            $table->unsignedBigInteger('related_record_id')->nullable();
+            $table->boolean('is_read')->default(false);
+            $table->dateTime('created_at');
+        });
+        Schema::create('notification_deliveries', function (Blueprint $table): void {
+            $table->bigIncrements('delivery_id');
+            $table->foreignId('notification_id')->constrained('notifications', 'notification_id')->cascadeOnDelete();
+            $table->string('delivery_channel', 20);
+            $table->string('delivery_status', 20);
+            $table->dateTime('sent_at')->nullable();
+            $table->text('error_details')->nullable();
+        });
+
+        Schema::create('online_applications', function (Blueprint $table): void {
+            $table->bigIncrements('application_id');
+            $table->string('first_name', 100);
+            $table->string('last_name', 100);
+            $table->string('email', 190);
+            $table->string('phone', 30);
+            $table->date('date_of_birth')->nullable();
+            $table->string('application_status', 20);
+            $table->dateTime('submitted_at');
+            $table->foreignId('reviewed_by')->nullable()->constrained('users', 'user_id');
+            $table->dateTime('reviewed_at')->nullable();
+            $table->text('decision_reason')->nullable();
+            $table->dateTime('expires_at');
+        });
+        (require database_path('migrations/2026_12_07_000000_add_credentials_to_online_applications.php'))->up();
 
         Schema::create('members', function (Blueprint $table): void {
             $table->bigIncrements('member_id');
@@ -95,7 +133,9 @@ class AuthenticationTest extends TestCase
             ->assertSee('for="email"', false)
             ->assertSee('autocomplete="username"', false)
             ->assertSee('data-loading-label="Signing in..."', false)
-            ->assertSee('Forgot your password?');
+            ->assertSee('Don’t have an account?')
+            ->assertSee('href="'.route('applications.create').'">Sign up</a>', false)
+            ->assertDontSee('Forgot your password?');
 
         $this->from('/login')->post('/login', [
             'email' => 'missing@example.test',
@@ -110,17 +150,13 @@ class AuthenticationTest extends TestCase
             ->assertSee('id="email-error"', false)
             ->assertSee('missing@example.test');
 
-        $this->get('/forgot-password')
-            ->assertOk()
-            ->assertSee('Back to log in');
+        $this->get('/forgot-password')->assertNotFound();
 
-        $this->get(route('password.reset', [
-            'token' => str_repeat('a', 64),
-            'email' => 'member@example.test',
-        ]))
+        $this->get(route('password.reset'))
             ->assertOk()
-            ->assertSee('Use at least 12 characters.')
+            ->assertSee('Use at least 8 characters, including a letter and a number.')
             ->assertSee('Confirm new password')
+            ->assertSee('Back to log in')
             ->assertSee('data-loading-label="Resetting password..."', false);
     }
 
@@ -216,96 +252,186 @@ class AuthenticationTest extends TestCase
 
         $this->put('/profile/password', [
             'current_password' => 'wrong-password',
-            'password' => 'a-new-password-456',
-            'password_confirmation' => 'a-new-password-456',
+            'password' => 'Newpass1',
+            'password_confirmation' => 'Newpass1',
         ])->assertSessionHasErrors('current_password');
 
         $sessionId = $this->app['session']->getId();
         $this->put('/profile/password', [
             'current_password' => 'test-password-123',
-            'password' => 'a-new-password-456',
-            'password_confirmation' => 'a-new-password-456',
+            'password' => 'Newpass1',
+            'password_confirmation' => 'Newpass1',
         ])->assertRedirect(route('profile.edit'));
 
         $user->refresh();
-        $this->assertTrue(Hash::check('a-new-password-456', $user->password));
+        $this->assertTrue(Hash::check('Newpass1', $user->password));
         $this->assertFalse(Hash::check('test-password-123', $user->password));
         $this->assertNotSame($sessionId, $this->app['session']->getId());
     }
 
-    public function test_reset_links_are_generic_expiring_single_use_and_change_password(): void
+    public function test_staff_assisted_password_reset_is_private_and_single_use(): void
     {
-        $this->makeUser('Member', 'disabled@example.test', 'Disabled');
         Notification::fake();
         $user = $this->makeUser('Member', 'member@example.test');
+        $staff = $this->makeUser('Staff', 'staff@example.test');
+        $member = Member::create([
+            'user_id' => $user->getKey(), 'first_name' => 'Test', 'last_name' => 'Member',
+            'phone' => '555-0188', 'member_status' => 'Active',
+        ]);
+        $issue = route('staff.members.password-reset.issue', $member);
+        $form = route('staff.members.password-reset', $member);
 
-        $this->from('/forgot-password')
-            ->post('/forgot-password', ['email' => $user->email])
-            ->assertRedirect('/forgot-password')
-            ->assertSessionHas('status', 'If an active account exists for that email address, a password reset link has been sent.');
+        $this->post('/forgot-password', ['email' => $user->email])->assertNotFound();
+        $this->post($issue, ['identity_confirmed' => '1'])->assertRedirect(route('login'));
+        $this->actingAs($user)->post($issue, ['identity_confirmed' => '1'])->assertForbidden();
+        $this->actingAs($staff)->get($form)->assertOk()->assertSee('Issue reset code');
+        $this->from($form)->post($issue)->assertSessionHasErrors('identity_confirmed');
 
-        $token = null;
-        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$token): bool {
-            $token = $notification->token;
-
-            return true;
-        });
+        $this->post($issue, ['identity_confirmed' => '1'])->assertRedirect($form);
+        $token = session('member_reset_code.'.$member->getKey());
         $this->assertIsString($token);
-        $this->get(route('password.reset', [
-            'token' => $token,
+        $this->get($form)->assertOk()->assertSee($token);
+        $this->get($form)->assertOk()->assertDontSee($token);
+        $this->post('/logout');
+
+        $request = [
             'email' => $user->email,
-        ]))->assertOk()->assertSee('Choose a new password');
-
-        $this->put('/password/reset', [
-            'email' => $user->email,
             'token' => $token,
-            'password' => 'new-reset-password-789',
-            'password_confirmation' => 'new-reset-password-789',
-        ])->assertRedirect(route('login'));
-
-        $this->assertTrue(Hash::check('new-reset-password-789', $user->fresh()->password));
-
-        $this->from('/password/reset/'.$token)
-            ->put('/password/reset', [
-                'email' => $user->email,
-                'token' => $token,
-                'password' => 'another-reset-password-789',
-                'password_confirmation' => 'another-reset-password-789',
-            ])->assertSessionHasErrors('token');
-
-        Notification::fake();
-        $this->from('/forgot-password')
-            ->post('/forgot-password', ['email' => 'unknown@example.test'])
-            ->assertSessionHas('status', 'If an active account exists for that email address, a password reset link has been sent.');
-        $this->from('/forgot-password')
-            ->post('/forgot-password', ['email' => 'disabled@example.test'])
-            ->assertSessionHas('status', 'If an active account exists for that email address, a password reset link has been sent.');
+            'password' => 'Newpass2',
+            'password_confirmation' => 'Newpass2',
+        ];
+        $this->put('/password/reset', $request)->assertRedirect(route('login'));
+        $this->assertTrue(Hash::check($request['password'], $user->fresh()->password));
+        $this->from('/password/reset')->put('/password/reset', $request)->assertSessionHasErrors('token');
+        $this->assertNull(session()->getOldInput('token'));
         Notification::assertNothingSent();
     }
 
-    public function test_reset_link_expires_after_the_configured_window(): void
+    public function test_reset_code_expires_after_the_configured_window(): void
+    {
+        $user = $this->makeUser('Staff', 'staff@example.test');
+        $token = app(PasswordResetService::class)->issue($user);
+        $this->travel(61)->minutes();
+        $this->from('/password/reset')->put('/password/reset', [
+            'email' => $user->email,
+            'token' => $token,
+            'password' => 'expired-reset-password-789',
+            'password_confirmation' => 'expired-reset-password-789',
+        ])->assertSessionHasErrors('token');
+        $this->assertTrue(Hash::check('test-password-123', $user->fresh()->password));
+    }
+
+    public function test_signup_rejects_short_passwords_and_requires_a_letter_and_a_number(): void
+    {
+        foreach (['Short12', 'OnlyLetters', '12345678'] as $password) {
+            $this->postJson('/create-account', [
+                'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'applicant@example.test',
+                'phone' => '555-0150', 'password' => $password, 'password_confirmation' => $password,
+            ])->assertUnprocessable()->assertJsonValidationErrors('password');
+        }
+
+        $this->assertDatabaseCount('online_applications', 0);
+    }
+
+    public function test_signup_with_an_existing_sign_in_email_shows_an_error_before_saving(): void
+    {
+        $this->makeUser('Member', 'existing@example.test');
+        $this->from('/create-account')->post('/create-account', [
+            'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'Existing@example.test',
+            'phone' => '555-0150', 'password' => 'Gympass1', 'password_confirmation' => 'Gympass1',
+        ])->assertRedirect('/create-account');
+
+        $this->get('/create-account')->assertOk()->assertSee('This email is already in use.');
+        $this->assertDatabaseCount('online_applications', 0);
+    }
+
+    public function test_online_application_creates_member_only_after_staff_approval_without_email(): void
     {
         Notification::fake();
-        $user = $this->makeUser('Staff', 'staff@example.test');
+        Bus::fake([DeliverNotificationEmail::class]);
+        $staff = $this->makeUser('Staff', 'staff@example.test');
+        $admin = $this->makeUser('Admin', 'admin@example.test');
+        $this->makeUser('Admin', 'disabled-admin@example.test', 'Disabled');
+        $this->get('/create-account')->assertOk()->assertSee('Submit application')
+            ->assertDontSee('Check Application Status');
+        $this->get('/application-status')->assertNotFound();
+        $this->post('/application-status')->assertNotFound();
+        $this->submitApplication();
+        $application = OnlineApplication::sole();
+        $this->assertDatabaseCount('members', 0);
+        $this->assertDatabaseCount('users', 3);
+        $this->assertNull($application->status_code_hash);
+        $this->assertTrue(Hash::check('Gympass1', $application->password_hash));
+        $title = 'New member application #'.$application->getKey();
+        $this->assertDatabaseCount('notifications', 1);
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $admin->getKey(), 'title' => $title, 'is_read' => false, 'related_record_id' => $application->getKey(),
+        ]);
+        $this->assertDatabaseCount('notification_deliveries', 1);
+        $this->assertDatabaseHas('notification_deliveries', ['delivery_channel' => 'In-system', 'delivery_status' => 'Sent']);
 
-        $this->post('/forgot-password', ['email' => $user->email]);
-        $token = null;
-        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use (&$token): bool {
-            $token = $notification->token;
+        $this->get('/login')->assertOk()->assertSee('Application submitted.')
+            ->assertDontSee('Check Application Status');
+        $this->post('/login', ['email' => $application->email, 'password' => 'Gympass1'])
+            ->assertSessionHasErrors('email');
 
-            return true;
-        });
+        $review = route('staff.applications.review', $application);
+        $decision = route('staff.applications.decide', $application);
+        $this->patch($decision, ['decision' => 'Approved', 'identity_confirmed' => '1'])
+            ->assertRedirect(route('login'));
+        $notice = $admin->notifications()->sole();
+        $viewNotice = route('admin.notifications.open', $notice);
+        $this->actingAs($admin)->get(route('admin.notifications.preview'))->assertOk()
+            ->assertSee($title)->assertSee('Test Applicant')->assertSee($viewNotice);
+        $this->get($viewNotice)->assertRedirect(route('admin.applications.review', $application));
+        $notice->update(['related_record_id' => null]);
+        $this->get($viewNotice)->assertRedirect(route('admin.applications.review', $application));
+        $this->actingAs($staff)->get(route('staff.applications.index'))->assertOk()->assertSee($application->email);
+        $this->get($review)->assertOk()->assertSee('Approve application');
+        $this->from($review)->patch($decision, ['decision' => 'Approved'])->assertSessionHasErrors('identity_confirmed');
+        $this->patch($decision, ['decision' => 'Approved', 'identity_confirmed' => '1'])->assertRedirect($review);
+        $this->from($review)->patch($decision, ['decision' => 'Approved', 'identity_confirmed' => '1'])
+            ->assertSessionHasErrors('decision');
 
-        $this->travel(61)->minutes();
-        $this->from('/password/reset/'.$token)
-            ->put('/password/reset', [
-                'email' => $user->email,
-                'token' => $token,
-                'password' => 'expired-reset-password-789',
-                'password_confirmation' => 'expired-reset-password-789',
-            ])->assertSessionHasErrors('token');
+        $this->assertDatabaseHas('members', ['application_id' => $application->getKey(), 'member_status' => 'Active']);
+        $this->assertDatabaseHas('online_applications', [
+            'application_id' => $application->getKey(), 'application_status' => 'Approved',
+            'reviewed_by' => $staff->getKey(), 'password_hash' => null,
+        ]);
+        $this->post('/logout');
+        $this->post('/login', ['email' => $application->email, 'password' => 'Gympass1'])
+            ->assertRedirect(route('member.dashboard'));
+        Notification::assertNothingSent();
+        Bus::assertNotDispatched(DeliverNotificationEmail::class);
+    }
 
-        $this->assertTrue(Hash::check('test-password-123', $user->fresh()->password));
+    public function test_rejected_applicants_can_reapply_and_pending_applications_expire(): void
+    {
+        $this->submitApplication();
+        $rejected = OnlineApplication::sole();
+        $admin = $this->makeUser('Admin', 'admin@example.test');
+        $this->actingAs($admin)->patch(route('admin.applications.decide', $rejected), [
+            'decision' => 'Rejected', 'decision_reason' => 'Internal review notes',
+        ])->assertRedirect(route('admin.applications.review', $rejected));
+        $this->post('/logout');
+
+        $this->submitApplication();
+        $this->travel(30)->days();
+        $this->artisan('applications:expire')->assertSuccessful();
+
+        $this->assertDatabaseCount('online_applications', 2);
+        $this->assertDatabaseHas('online_applications', ['application_status' => 'Rejected', 'password_hash' => null]);
+        $this->assertDatabaseHas('online_applications', ['application_status' => 'Expired', 'password_hash' => null]);
+        $this->assertDatabaseCount('members', 0);
+    }
+
+    private function submitApplication(): void
+    {
+        $this->post('/create-account', [
+            'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'applicant@example.test',
+            'phone' => '555-0150', 'password' => 'Gympass1',
+            'password_confirmation' => 'Gympass1',
+        ])->assertRedirect(route('login'));
     }
 
     private function makeUser(string $role, string $email, string $status = 'Active'): User

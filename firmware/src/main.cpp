@@ -207,7 +207,7 @@ void sendAttendance(const char *reader, const char *uid)
     HTTPClient request;
     request.setConnectTimeout(3000);
     request.setTimeout(3000);
-    if (!request.begin(attendanceEndpoint())) {
+    if (!beginAttendanceRequest(request, attendanceEndpoint())) {
         Serial.println("Unable to open the Laravel attendance URL.");
         return;
     }

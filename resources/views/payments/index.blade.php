@@ -85,6 +85,28 @@
                 </div>
             </form>
         </x-slot:filters>
+        @if ($planCounts !== null)
+            <x-slot:summary>
+                <section class="record-directory-toolbar payment-plan-summary" aria-labelledby="payment-plan-summary-heading">
+                    <div class="record-directory-list-heading">
+                        <h3 id="payment-plan-summary-heading">Memberships by plan</h3>
+                        <span>{{ $filtered ? 'Based on matching payments' : 'Based on recorded payments' }}</span>
+                    </div>
+                    @if ($planCounts->isEmpty())
+                        <p>{{ $filtered ? 'No memberships match these payment filters.' : 'No memberships with recorded payments yet.' }}</p>
+                    @else
+                        <dl class="record-directory-summary payment-plan-counts">
+                            @foreach ($planCounts as $plan)
+                                <div>
+                                    <dt>{{ $plan->plan_name }}</dt>
+                                    <dd>{{ number_format($plan->membership_count) }}</dd>
+                                </div>
+                            @endforeach
+                        </dl>
+                    @endif
+                </section>
+            </x-slot:summary>
+        @endif
         @foreach ($payments as $payment)
             <tr role="row">
                 <th scope="row" role="rowheader" class="record-directory-identity">

@@ -8,7 +8,10 @@ class RfidDeviceSetupController extends Controller
 {
     public function __invoke(): View
     {
-        $endpoint = route('rfid.scans');
+        $appUrl = rtrim((string) config('app.url'), '/');
+        $endpoint = str_starts_with($appUrl, 'https://')
+            ? $appUrl.route('rfid.scans', absolute: false)
+            : route('rfid.scans');
         $host = parse_url($endpoint, PHP_URL_HOST);
 
         if (in_array($host, ['localhost', '127.0.0.1'], true)) {

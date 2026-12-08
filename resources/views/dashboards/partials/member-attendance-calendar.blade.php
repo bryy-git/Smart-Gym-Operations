@@ -2,16 +2,9 @@
     <div class="record-directory-list-heading">
         <div>
             <h2 id="member-dashboard-calendar">Attendance activity</h2>
-            @if ($calendar['activeDays'] > 0)
-                @php
-                    $totalHours = intdiv($calendar['totalSeconds'], 3600);
-                    $totalMinutes = intdiv($calendar['totalSeconds'] % 3600, 60);
-                    $totalGymTime = $totalHours > 0 ? $totalHours.' h '.$totalMinutes.' min' : ($totalMinutes > 0 ? $totalMinutes.' min' : '< 1 min');
-                @endphp
-                <p class="record-directory-meta">{{ number_format($calendar['activeDays']) }} {{ Str::plural('active day', $calendar['activeDays']) }} · {{ $totalGymTime }} at the gym</p>
-            @else
-                <p class="record-directory-meta">No gym time recorded in {{ $attendanceYear }}.</p>
-            @endif
+            @unless ($calendar['hasVisits'])
+                <p class="record-directory-meta">No visits recorded in {{ $attendanceYear }}.</p>
+            @endunless
         </div>
         <form class="member-dashboard-year" method="GET" action="{{ route('member.dashboard') }}#member-dashboard-calendar">
             <label for="attendance-year">Year</label>
@@ -36,26 +29,25 @@
                     <span style="grid-column: {{ $month['week'] }}" @if ($attendanceYear === $currentAttendanceYear && $loop->iteration === $today->month) data-current-calendar-month @endif>{{ $month['label'] }}</span>
                 @endforeach
             </div>
-            <div class="member-calendar-days" role="list" aria-label="Daily time in the gym">
+            <div class="member-calendar-days" role="list" aria-label="Daily gym attendance">
                 @foreach ($calendar['days'] as $day)
                     @if ($day['outside'])
                         <span class="member-calendar-day member-calendar-outside" aria-hidden="true"></span>
                     @else
                         @php
-                            $seconds = $day['seconds'];
-                            $hours = intdiv($seconds, 3600);
-                            $minutes = intdiv($seconds % 3600, 60);
-                            $duration = $hours > 0 || $seconds === 0 ? $hours.' '.Str::plural('hour', $hours) : '';
-                            if ($minutes > 0) {
-                                $duration .= ' '.$minutes.' '.Str::plural('minute', $minutes);
-                            }
-                            if ($seconds > 0 && $seconds < 60) {
-                                $duration = 'less than 1 minute';
-                            }
-                            $label = $day['date']->format('l, M j, Y').' - '.trim($duration);
-                            $level = $seconds === 0 ? 0 : min(4, $hours + 1);
+                            $status = match (true) {
+                                $day['visited'] => 'visited',
+                                $day['date']->gt($today) => 'upcoming',
+                                default => 'no-visit',
+                            };
+                            $statusLabel = match ($status) {
+                                'visited' => 'Gym day',
+                                'upcoming' => 'Upcoming',
+                                default => $day['date']->isSameDay($today) ? 'No visit yet' : 'No visit',
+                            };
+                            $label = $day['date']->format('l, M j, Y').' - '.$statusLabel;
                         @endphp
-                        <span class="member-calendar-day member-calendar-level-{{ $level }}" role="listitem" title="{{ $label }}">
+                        <span class="member-calendar-day member-calendar-{{ $status }}" role="listitem" title="{{ $label }}">
                             <span class="visually-hidden">{{ $label }}</span>
                         </span>
                     @endif
@@ -63,11 +55,11 @@
             </div>
         </div>
     </div>
-    <div class="member-calendar-legend" role="group" aria-label="Daily gym time from zero to three or more hours">
-        <span>0 hrs</span>
-        @foreach (['0 hours', 'Under 1 hour', '1 to under 2 hours', '2 to under 3 hours', '3 or more hours'] as $level => $range)
-            <i class="member-calendar-day member-calendar-level-{{ $level }}" title="{{ $range }}" aria-hidden="true"></i>
-        @endforeach
-        <span>3+ hrs</span>
+    <div class="member-calendar-legend" role="group" aria-label="Attendance calendar legend">
+        <span><i class="member-calendar-day member-calendar-visited" aria-hidden="true"></i> Gym day</span>
+        <span><i class="member-calendar-day member-calendar-no-visit" aria-hidden="true"></i> No visit</span>
+        @if ($attendanceYear === $currentAttendanceYear)
+            <span><i class="member-calendar-day member-calendar-upcoming" aria-hidden="true"></i> Upcoming</span>
+        @endif
     </div>
 </section>

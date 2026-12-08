@@ -1,0 +1,255 @@
+<section id="smartgym-learning-roadmap" lang="fil" aria-labelledby="smartgym-roadmap-title">
+  <style>
+    #smartgym-learning-roadmap { --space: var(--font-size-base, 14px); display: grid; gap: var(--space); }
+    #smartgym-learning-roadmap p, #smartgym-learning-roadmap h1 { margin: 0; }
+    #smartgym-learning-roadmap header, #smartgym-learning-roadmap .roadmap-phase-body { display: grid; gap: calc(var(--space) / 2); }
+    #smartgym-learning-roadmap .roadmap-status { display: flex; flex-wrap: wrap; gap: calc(var(--space) / 2); align-items: baseline; }
+    #smartgym-learning-roadmap .roadmap-status strong { font-weight: 500; }
+    #smartgym-learning-roadmap details { padding-block: calc(var(--space) / 2); }
+    #smartgym-learning-roadmap summary { padding-block: calc(var(--space) / 3); font-weight: 500; }
+    #smartgym-learning-roadmap .roadmap-phase-body { padding-top: calc(var(--space) / 2); }
+    #smartgym-learning-roadmap hr { margin: 0; }
+    #smartgym-learning-roadmap code { overflow-wrap: anywhere; }
+    @media (pointer: coarse) { #smartgym-learning-roadmap summary { min-block-size: 44px; box-sizing: border-box; } }
+  </style>
+  <header>
+    <h1 id="smartgym-roadmap-title">SmartGym Operations Learning Roadmap</h1>
+    <p>I-check ang topic kapag kaya mo na itong ipaliwanag at maipakita sa code o sa local demo.</p>
+    <p class="roadmap-status tabular-nums" aria-live="polite"><strong data-percent>0%</strong><span data-total></span></p>
+    <div class="progress" role="progressbar" aria-label="Kabuuang progreso" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width: 0%"></div></div>
+  </header>
+  <div data-phases></div>
+  <script>
+    (() => {
+      const root = document.getElementById('smartgym-learning-roadmap');
+      const phases = [
+        {
+          id: 'web', weeks: 'Week 1–2', title: 'Web fundamentals',
+          files: ['resources/views/welcome.blade.php', 'routes/auth.php'],
+          practice: 'Gumawa ng mock gym registration form na may name, email at validation. Sa DevTools, i-trace ang GET /login.',
+          topics: [
+            'Client, browser, server at localhost',
+            'HTTP request at response, GET at POST, at status codes',
+            'Semantic HTML at page structure',
+            'HTML forms, labels, input types at built-in validation',
+            'CSS selectors, cascade at box model',
+            'Flexbox, Grid at responsive layout',
+            'JavaScript variables, functions, arrays at objects',
+            'DOM updates, click at submit events, at console debugging'
+          ]
+        },
+        {
+          id: 'frontend', weeks: 'Week 3–4', title: 'Bootstrap at SmartGym frontend',
+          files: ['resources/views/layouts/admin.blade.php', 'resources/css/app.css', 'resources/js/app.js', 'vite.config.js'],
+          practice: 'Gumawa ng mock member directory na may sidebar, table at filters. Subukan sa mobile at desktop.',
+          topics: [
+            'Bootstrap 5.3 containers, rows, columns at breakpoints',
+            'Bootstrap spacing, display at responsive utilities',
+            'Forms, buttons, tables at cards sa member-facing UI',
+            'Sidebar, navigation at dialogs sa admin at staff UI',
+            'Pag-trace ng custom CSS mula sa app.css hanggang sa mismong screen',
+            'Fetch API, JSON, loading state at error state',
+            'Hotwire Turbo navigation at muling pag-initialize ng UI',
+            'Node.js, npm at Vite asset pipeline gamit ang npm run dev at npm run build'
+          ]
+        },
+        {
+          id: 'php', weeks: 'Week 5–6', title: 'PHP at Composer',
+          files: ['composer.json', 'public/index.php', 'app/Services/GymHoursService.php'],
+          practice: 'Sa hiwalay na practice folder, gumawa ng PHP page na nagva-validate ng mock registration form at nagpapakita ng confirmation.',
+          topics: [
+            'XAMPP, Apache at pagpapatakbo ng PHP sa localhost',
+            'PHP variables, data types, strings at arrays',
+            'Conditions, loops, functions at return types',
+            'Pagbasa ng GET at POST data at server-side validation',
+            'Sessions, cookies at flash messages',
+            'OOP classes, objects, constructors at encapsulation',
+            'Namespaces, use imports at Composer autoloading',
+            'Composer dependencies, composer.lock at composer install',
+            'Exceptions, error logs at pag-trace ng stack trace'
+          ]
+        },
+        {
+          id: 'database', weeks: 'Week 7–8', title: 'MySQL / MariaDB at data model',
+          files: ['schema.sql', 'database/migrations/', 'app/Models/Membership.php', 'app/Models/Attendance.php'],
+          practice: 'Sa test database, i-join ang member, membership at payment. Gumawa rin ng query na bumibilang ng open attendance sessions.',
+          topics: [
+            'Tables, rows, columns at SQL data types',
+            'Primary keys, foreign keys, nullable at unique constraints',
+            'SELECT, INSERT, UPDATE at DELETE sa test database',
+            'WHERE, ORDER BY, LIMIT at date filters',
+            'INNER JOIN at LEFT JOIN',
+            'COUNT, SUM at GROUP BY para sa reports',
+            'One-to-one at one-to-many relationships',
+            'Normalization at dahilan ng plan snapshots sa membership',
+            'PDO prepared statements at query bindings',
+            'Transactions at rollback kapag sabay na nagsa-save ng magkakaugnay na records'
+          ]
+        },
+        {
+          id: 'laravel', weeks: 'Week 9–11', title: 'Laravel 13 at app structure',
+          files: ['routes/web.php', 'routes/auth.php', 'bootstrap/app.php', 'app/Http/Controllers/AuthenticatedSessionController.php'],
+          practice: 'I-trace ang /login mula sa route hanggang sa controller at role dashboard. Gamitin ang php artisan route:list bilang gabay.',
+          topics: [
+            'Laravel folder structure at MVC request lifecycle',
+            'Artisan CLI, .env configuration at local logs',
+            'Web routes, named routes at route groups',
+            'Controllers, dependency injection at service classes',
+            'Blade layouts, components at escaped output',
+            'Request validation, validation errors at CSRF protection',
+            'Eloquent models, relationships, casts at eager loading',
+            'Migrations, seeders at factories para sa sample data',
+            'Login, logout, password reset at session flow',
+            'Active account checks at Admin, Staff at Member middleware'
+          ]
+        },
+        {
+          id: 'gym', weeks: 'Week 12–15', title: 'Members, memberships, payments at attendance',
+          files: ['routes/member-management.php', 'routes/operations.php', 'routes/member-portal.php', 'app/Services/MembershipActivationService.php', 'app/Services/AttendanceService.php'],
+          practice: 'Gamit ang dummy member, mag-request ng membership, i-confirm ang payment bilang Staff, tapos mag-check in at mag-check out.',
+          topics: [
+            'Member directory, profiles at account status',
+            'Membership plan setup, presyo, duration at active status',
+            'Membership purchase at renewal request mula sa Member portal',
+            'Staff review at direktang pag-assign ng paid membership',
+            'Membership start at end dates, kasama ang renewal timing',
+            'Plan name, price at duration snapshots sa membership records',
+            'Pag-record ng payment at activation sa iisang database transaction',
+            'Payment history, search, date filters at printable receipts',
+            'Staff-assisted check-in at check-out',
+            'Member self check-in at check-out, active account at membership eligibility',
+            'Attendance history, filters at corrections na may reason',
+            'Occupancy mula sa open attendance sessions at capacity warning'
+          ]
+        },
+        {
+          id: 'operations', weeks: 'Week 16–17', title: 'Gym operations, notifications at reports',
+          files: ['routes/occupancy.php', 'app/Services/OccupancyAnalyticsService.php', 'app/Services/NotificationService.php', 'bootstrap/app.php', 'app/Http/Controllers/PaymentController.php', 'scripts/payment_report_pdf.py'],
+          practice: 'Mag-set ng sample gym hours at closure, magsumite at sumagot sa concern, at i-verify na tugma sa date filter ang na-export na payment PDF.',
+          topics: [
+            'Weekly gym hours at pag-validate ng magkakapatong na schedule',
+            'Temporary gym closures at announcements sa Staff at Member views',
+            'Occupancy refresh at pagbasa ng historical heatmap',
+            'Concern submission, Staff reply, status at member rating',
+            'In-app notifications, read status at queued email delivery',
+            'Scheduled membership reminders, duplicate prevention at renewals',
+            'Scheduled auto-close ng open attendance sa oras ng pagsasara',
+            'Payment export mula sa Laravel filters hanggang Python at ReportLab'
+          ]
+        },
+        {
+          id: 'rfid', weeks: 'Week 18–19', title: 'ESP32 at RFID attendance',
+          files: ['firmware/platformio.ini', 'firmware/src/main.cpp', 'routes/api.php', 'app/Http/Controllers/RfidAttendanceController.php', 'app/Services/RfidEnrollmentService.php'],
+          practice: 'Sa local setup, i-trace ang scan mula reader hanggang attendance record at device response. Kung walang ESP32, i-walkthrough ang firmware at Laravel code gamit ang sample payload.',
+          topics: [
+            'ESP32 board, Arduino C++ at PlatformIO project structure',
+            'MFRC522 reader, card UID at entry/exit reader roles',
+            'Pag-build ng firmware at pagbasa ng serial logs',
+            'Wi-Fi setup at koneksyon ng device sa Laravel server',
+            'RFID enrollment at pag-link ng card sa member',
+            'Device health at scan endpoints, JSON payload at device authorization',
+            'Pagproseso ng scan gamit ang attendance rules ng Laravel',
+            'Pag-trace ng response mula Laravel pabalik sa OLED display'
+          ]
+        },
+        {
+          id: 'testing', weeks: 'Week 20', title: 'Testing at capstone demo',
+          files: ['phpunit.xml', 'tests/Feature/AuthenticationTest.php', 'tests/Feature/MembershipManagementTest.php', 'tests/Feature/AttendanceManagementTest.php'],
+          practice: 'I-demo ang Staff login → member setup → membership at payment → check-in → occupancy update → check-out → payment PDF. Ipaliwanag kung anong route, controller o service, at database records ang sangkot.',
+          topics: [
+            'Pag-run ng PHPUnit tests gamit ang php artisan test',
+            'Test database, factories at assertions sa saved records',
+            'Pag-verify ng role access at sariling records lang sa Member portal',
+            'Pag-verify ng valid membership, expired membership at duplicate check-in scenarios',
+            'Pag-trace ng error gamit ang browser Network tab, Laravel logs at serial logs',
+            'Pag-demo ng kumpletong workflow gamit ang dummy records'
+          ]
+        }
+      ];
+
+      const phaseList = root.querySelector('[data-phases]');
+      const percent = root.querySelector('[data-percent]');
+      const total = root.querySelector('[data-total]');
+      const progress = root.querySelector('[role="progressbar"]');
+      const progressBar = progress.querySelector('.progress-bar');
+      const renderedPhases = [];
+
+      for (const [index, phase] of phases.entries()) {
+        if (index > 0) phaseList.append(document.createElement('hr'));
+        const details = document.createElement('details');
+        details.open = index === 0;
+        const summary = document.createElement('summary');
+        summary.className = 'cursor-interaction';
+        summary.textContent = `${phase.weeks} · Phase ${index + 1} — ${phase.title} `;
+        const count = document.createElement('span');
+        count.className = 'text-small text-muted tabular-nums';
+        summary.append(count);
+
+        const body = document.createElement('div');
+        body.className = 'roadmap-phase-body';
+        const inputs = phase.topics.map((topic, topicIndex) => {
+          const label = document.createElement('label');
+          label.className = 'form-check';
+          const input = document.createElement('input');
+          input.className = 'form-check-input';
+          input.type = 'checkbox';
+          input.value = `${phase.id}-${topicIndex + 1}`;
+          const text = document.createElement('span');
+          text.className = 'form-check-label';
+          text.textContent = topic;
+          label.append(input, text);
+          body.append(label);
+          return input;
+        });
+
+        const files = document.createElement('p');
+        files.append('Basahin sa repo · ');
+        for (const [fileIndex, path] of phase.files.entries()) {
+          if (fileIndex > 0) files.append(', ');
+          const code = document.createElement('code');
+          code.textContent = path;
+          files.append(code);
+        }
+        const practice = document.createElement('p');
+        practice.textContent = `Practice · ${phase.practice}`;
+        body.append(files, practice);
+        details.append(summary, body);
+        phaseList.append(details);
+        renderedPhases.push({ inputs, count });
+      }
+
+      const allInputs = renderedPhases.flatMap(({ inputs }) => inputs);
+
+      function updateProgress() {
+        const completed = [];
+        for (const { inputs, count } of renderedPhases) {
+          const checked = inputs.filter(input => input.checked);
+          count.textContent = `(${checked.length}/${inputs.length})`;
+          completed.push(...checked.map(input => input.value));
+        }
+        const percentage = Math.round(completed.length / allInputs.length * 100);
+        percent.textContent = `${percentage}%`;
+        total.textContent = `${completed.length} sa ${allInputs.length} topics ang tapos na`;
+        progress.setAttribute('aria-valuenow', String(percentage));
+        progressBar.style.width = `${percentage}%`;
+        return completed;
+      }
+
+      function restore(state) {
+        const saved = state?.privateContent?.completed;
+        if (!Array.isArray(saved)) return;
+        const completed = new Set(saved);
+        for (const input of allInputs) input.checked = completed.has(input.value);
+        updateProgress();
+      }
+
+      updateProgress();
+      restore(window.openai?.widgetState);
+      window.addEventListener('openai:set_globals', event => restore(event.detail?.globals?.widgetState));
+      phaseList.addEventListener('change', () => {
+        const completed = updateProgress();
+        window.openai?.setWidgetState?.({ privateContent: { completed } })?.catch(() => {});
+      });
+    })();
+  </script>
+</section>

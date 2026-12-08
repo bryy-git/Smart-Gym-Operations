@@ -1,0 +1,159 @@
+<section id="smartgym-esp32-roadmap" lang="fil" aria-labelledby="esp32-roadmap-title">
+  <style>
+    #smartgym-esp32-roadmap { --space: var(--font-size-base, 14px); display: grid; gap: var(--space); }
+    #smartgym-esp32-roadmap h1, #smartgym-esp32-roadmap p, #smartgym-esp32-roadmap pre { margin: 0; }
+    #smartgym-esp32-roadmap header, #smartgym-esp32-roadmap .esp32-topics { display: grid; gap: calc(var(--space) / 2); }
+    #smartgym-esp32-roadmap .esp32-status { display: flex; flex-wrap: wrap; gap: calc(var(--space) / 2); align-items: baseline; }
+    #smartgym-esp32-roadmap details { padding-block: calc(var(--space) / 2); }
+    #smartgym-esp32-roadmap summary { padding-block: calc(var(--space) / 3); font-weight: 500; }
+    #smartgym-esp32-roadmap .esp32-topics { padding-top: calc(var(--space) / 2); }
+    #smartgym-esp32-roadmap hr { margin: 0; }
+    #smartgym-esp32-roadmap pre { white-space: pre-wrap; }
+    #smartgym-esp32-roadmap code { overflow-wrap: anywhere; }
+    @media (pointer: coarse) { #smartgym-esp32-roadmap summary { min-block-size: 44px; box-sizing: border-box; } }
+  </style>
+  <header>
+    <h1 id="esp32-roadmap-title">SmartGym Roadmap · ESP32 papuntang web</h1>
+    <p>RFID card → MFRC522 reader → ESP32 → Laravel API → MariaDB → Gym Occupancy sa browser</p>
+    <p>Simulan sa prerequisites. I-check ang bawat topic kapag kaya mo na itong ipaliwanag o subukan.</p>
+    <p class="esp32-status tabular-nums" aria-live="polite" data-status>0% · 0 sa 32 topics ang tapos na</p>
+    <div class="progress" role="progressbar" aria-label="Kabuuang progreso" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width: 0%"></div></div>
+  </header>
+  <div data-phases>
+    <details open>
+      <summary class="cursor-interaction">Bago Session 1 · Prerequisites <span data-count></span></summary>
+      <div class="esp32-topics">
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-web"><span class="form-check-label"><strong>Client at server.</strong> Ang ESP32 at browser ay parehong client. Tumatanggap ng request at nagbabalik ng response ang Laravel server.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-network"><span class="form-check-label"><strong>Wi-Fi, IP address, port at localhost.</strong> Matutong hanapin ang LAN IP ng computer. Ang <code>localhost</code> ay tumutukoy sa device na gumagamit nito, kaya LAN address ng Laravel computer ang kailangan ng ESP32 sa local setup.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-http"><span class="form-check-label"><strong>HTTP at API endpoints.</strong> Alamin kung paano humihingi ng data ang <code>GET</code> at paano nagsusumite ng data ang <code>POST</code>. Basahin ang path, headers, body at status code ng isang request.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-json"><span class="form-check-label"><strong>JSON at Bearer token.</strong> Basahin ang <code>{"reader":"ENTRY","uid":"A1B2C3D4"}</code> bilang dalawang magkaibang fields. Hanapin kung saan inilalagay ang device token sa <code>Authorization</code> header.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-cpp"><span class="form-check-label"><strong>Arduino C++ basics.</strong> Sanayin ang pagbasa ng variables, functions at <code>if</code> statements. Tukuyin kung alin ang isang beses na tumatakbo sa <code>setup()</code> at alin ang paulit-ulit sa <code>loop()</code>.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-platformio"><span class="form-check-label"><strong>PlatformIO at serial monitor.</strong> Buksan ang <code>firmware/</code> sa PlatformIO, kilalanin ang ESP32 board config, at alamin kung paano mag-build at magbasa ng logs. Kung walang board, puwedeng i-build at basahin muna ang code.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-rfid"><span class="form-check-label"><strong>RFID basics.</strong> Kilalanin ang card, MFRC522 reader at UID. Ang UID ang ginagamit ng Laravel sa paghahanap ng naka-link na member o team account.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="prep-laravel"><span class="form-check-label"><strong>Laravel, database at DevTools.</strong> Patakbuhin ang SmartGym locally. Hanapin ang isang route gamit ang <code>php artisan route:list</code>, tingnan ang isang test attendance record, at buksan ang browser Network tab.</span></label>
+        <p>Basahin · <code>README.md</code>, <code>firmware/platformio.ini</code>, <code>routes/api.php</code></p>
+        <p>Ready ka na kapag kaya mong tukuyin kung sino ang client, ano ang server address, saan makikita ang JSON, at saan mahahanap ang attendance record.</p>
+      </div>
+    </details>
+    <hr>
+    <details>
+      <summary class="cursor-interaction">Session 1 · Basahin ang RFID card <span data-count></span></summary>
+      <div class="esp32-topics">
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="reader-roles"><span class="form-check-label">Kilalanin ang dalawang MFRC522 reader at kung bakit may label na ENTRY at EXIT.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="read-uid"><span class="form-check-label">Sundan kung paano binabasa ng ESP32 ang card UID sa <code>printCard()</code>.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="format-uid"><span class="form-check-label">Ipaliwanag kung paano nagiging uppercase hex string ang UID bytes.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="repeat-tap"><span class="form-check-label">Hanapin kung saan karaniwang sinasala ng firmware ang mabilis na ulit na tap sa parehong reader.</span></label>
+        <p>Basahin · <code>firmware/src/main.cpp</code>, <code>firmware/platformio.ini</code></p>
+        <p>Practice · I-tap ang test card at hanapin ang reader label at UID sa serial monitor na naka-115200 baud.</p>
+      </div>
+    </details>
+    <hr>
+    <details>
+      <summary class="cursor-interaction">Session 2 · Ikonekta ang ESP32 sa Laravel <span data-count></span></summary>
+      <div class="esp32-topics">
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="network"><span class="form-check-label">Tukuyin ang ESP32 IP, Laravel host address at port. Sa local Wi-Fi, gamitin ang LAN address ng computer na reachable mula sa ESP32.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="endpoint"><span class="form-check-label">I-trace kung saan kinukuha ng firmware ang naka-save na <code>attendanceEndpoint()</code>.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="health"><span class="form-check-label">Sundan ang <code>GET /api/rfid/health</code> mula device hanggang Laravel at basahin ang <code>200</code> / <code>{"ready":true}</code> response.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="token"><span class="form-check-label">Ipaliwanag kung paano tinutugma ng Laravel ang Bearer token sa <code>RFID_DEVICE_TOKEN</code> configuration.</span></label>
+        <p>Basahin · <code>firmware/src/wifi_setup.cpp</code>, <code>config/rfid.php</code>, <code>routes/api.php</code></p>
+        <p>Practice · Sa local test setup, hanapin ang “Wi-Fi connected” at “Attendance API ready” sa serial monitor.</p>
+      </div>
+    </details>
+    <hr>
+    <details>
+      <summary class="cursor-interaction">Session 3 · Sundan ang HTTP POST at JSON <span data-count></span></summary>
+      <div class="esp32-topics">
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="post"><span class="form-check-label">Hanapin ang <code>sendAttendance()</code> at ang tawag sa <code>HTTPClient::POST</code>.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="json"><span class="form-check-label">Basahin ang JSON fields na <code>reader</code> at <code>uid</code>. Sa Laravel kinukuha ang timestamp at kaugnay na member record.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="headers"><span class="form-check-label">Ipaliwanag ang <code>Authorization</code>, <code>Content-Type</code> at <code>Accept</code> headers.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="controller"><span class="form-check-label">I-trace ang <code>POST /api/rfid/scans</code> mula sa route hanggang <code>RfidAttendanceController</code>.</span></label>
+        <p>Halimbawang request na may dummy UID</p>
+        <pre><code>POST /api/rfid/scans
+Authorization: Bearer &lt;device-token&gt;
+Content-Type: application/json
+Accept: application/json
+
+{"reader":"ENTRY","uid":"A1B2C3D4"}</code></pre>
+        <p>Basahin · <code>firmware/src/main.cpp</code>, <code>routes/api.php</code>, <code>app/Http/Controllers/RfidAttendanceController.php</code></p>
+        <p>Practice · Kung walang ESP32, basahin ang <code>postJson()</code> calls sa <code>tests/Feature/AttendanceManagementTest.php</code> para makita ang kaparehong request sa test database.</p>
+      </div>
+    </details>
+    <hr>
+    <details>
+      <summary class="cursor-interaction">Session 4 · Tingnan ang desisyon at database write <span data-count></span></summary>
+      <div class="esp32-topics">
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="validation"><span class="form-check-label">Sundan ang token check, payload validation at paghahanap ng member gamit ang <code>rfid_uid</code>.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="entry"><span class="form-check-label">Sa member ENTRY, i-trace ang gym hours, active account at membership, at duplicate check-in rules bago mag-save ng <code>check_in_at</code>.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="exit"><span class="form-check-label">Sa member EXIT, hanapin ang bukas na session at kung saan sine-save ang <code>check_out_at</code> sa parehong attendance record.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="response"><span class="form-check-label">Basahin ang <code>200</code> response na may <code>attendance_id</code> para sa member scan at sundan ang entry feedback sa OLED.</span></label>
+        <p>Basahin · <code>app/Http/Controllers/RfidAttendanceController.php</code>, <code>app/Services/AttendanceService.php</code>, <code>app/Models/Attendance.php</code></p>
+        <p>Practice · Gumamit ng dummy member na may active membership habang bukas ang gym sa test setup. Hanapin ang record na may <code>attendance_source = RFID</code> at i-match ang <code>attendance_id</code> sa serial response.</p>
+      </div>
+    </details>
+    <hr>
+    <details>
+      <summary class="cursor-interaction">Session 5 · Sundan ang update sa browser <span data-count></span></summary>
+      <div class="esp32-topics">
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="blade"><span class="form-check-label">Hanapin sa Blade kung saan ibinibigay ang live URL, gaya ng <code>/admin/gym-occupancy/live</code>.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="polling"><span class="form-check-label">Sundan ang paulit-ulit na <code>fetch()</code> ng browser. Sa Gym Occupancy page, naka-configure ito kada 3 segundo habang bukas at visible ang tab.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="count"><span class="form-check-label">I-trace kung paano binibilang ng Laravel ang mga member na may bukas na session ayon sa gym schedule.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="render"><span class="form-check-label">Sundan kung paano ina-update ng JavaScript ang count mula sa <code>200</code> JSON at pinapanatili ang dating count sa <code>204</code> kapag walang pagbabago.</span></label>
+        <p>Basahin · <code>routes/occupancy.php</code>, <code>resources/views/occupancy/index.blade.php</code>, <code>app/Http/Controllers/OccupancyAnalyticsController.php</code>, <code>resources/js/occupancy.js</code></p>
+        <p>Practice · Buksan ang DevTools → Network → Fetch/XHR. I-observe ang live request bago at pagkatapos mag-check in at mag-check out ang dummy member.</p>
+      </div>
+    </details>
+    <hr>
+    <details>
+      <summary class="cursor-interaction">Session 6 · I-debug at i-demo ang buong flow <span data-count></span></summary>
+      <div class="esp32-topics">
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="no-connection"><span class="form-check-label">Kung walang HTTP response, i-check sa serial monitor ang Wi-Fi, server address, port at health endpoint.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="status-codes"><span class="form-check-label">Basahin ang error body. Halimbawa, <code>401</code> para sa token check, <code>404</code> para sa unregistered card sa normal na scan, at <code>422</code> para sa invalid payload o attendance rule.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="match-record"><span class="form-check-label">Kung may <code>200</code> sa member scan, i-match ang <code>attendance_id</code> sa database at tingnan ang susunod na live response sa browser.</span></label>
+        <label class="form-check"><input class="form-check-input" type="checkbox" value="demo"><span class="form-check-label">I-demo ang ENTRY at EXIT, ang POST ng ESP32 at ang hiwalay na GET ng browser.</span></label>
+        <p>Capstone · Sa local demo, ipakita ang serial output, attendance record bago at pagkatapos ng EXIT, at occupancy count sa browser.</p>
+      </div>
+    </details>
+  </div>
+  <script>
+    (() => {
+      const root = document.getElementById('smartgym-esp32-roadmap');
+      const phases = root.querySelector('[data-phases]');
+      const status = root.querySelector('[data-status]');
+      const progress = root.querySelector('[role="progressbar"]');
+      const bar = progress.querySelector('.progress-bar');
+      const groups = Array.from(phases.querySelectorAll('details'), phase => ({
+        count: phase.querySelector('[data-count]'),
+        inputs: Array.from(phase.querySelectorAll('input[type="checkbox"]')),
+      }));
+      const allInputs = groups.flatMap(group => group.inputs);
+
+      function update() {
+        const completed = allInputs.filter(input => input.checked).map(input => input.value);
+        for (const { count, inputs } of groups) {
+          count.textContent = `(${inputs.filter(input => input.checked).length}/${inputs.length})`;
+        }
+        const percentage = Math.round(completed.length / allInputs.length * 100);
+        status.textContent = `${percentage}% · ${completed.length} sa ${allInputs.length} topics ang tapos na`;
+        progress.setAttribute('aria-valuenow', String(percentage));
+        bar.style.width = `${percentage}%`;
+        return completed;
+      }
+
+      function restore(state) {
+        const values = state?.privateContent?.esp32Topics;
+        if (!Array.isArray(values)) return;
+        const completed = new Set(values);
+        for (const input of allInputs) input.checked = completed.has(input.value);
+        update();
+      }
+
+      update();
+      restore(window.openai?.widgetState);
+      window.addEventListener('openai:set_globals', event => restore(event.detail?.globals?.widgetState));
+      phases.addEventListener('change', () => {
+        const esp32Topics = update();
+        window.openai?.setWidgetState?.({ privateContent: { esp32Topics } })?.catch(() => {});
+      });
+    })();
+  </script>
+</section>

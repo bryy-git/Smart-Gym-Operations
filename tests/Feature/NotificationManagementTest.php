@@ -68,6 +68,7 @@ class NotificationManagementTest extends TestCase
             $table->string('notification_type', 80);
             $table->string('title', 180);
             $table->text('message');
+            $table->unsignedBigInteger('related_record_id')->nullable();
             $table->boolean('is_read')->default(false);
             $table->dateTime('created_at');
             $table->foreign('user_id')->references('user_id')->on('users');
@@ -114,6 +115,45 @@ class NotificationManagementTest extends TestCase
         Mail::assertSent(NotificationEmail::class, fn (NotificationEmail $mail): bool => $mail->title === 'Gym maintenance');
     }
 
+    public function test_admin_notification_popup_previews_only_the_signed_in_admins_recent_notifications(): void
+    {
+        $admin = $this->makeUser('Admin', 'admin@example.test');
+        $otherAdmin = $this->makeUser('Admin', 'other-admin@example.test');
+        $member = $this->makeUser('Member', 'member@example.test');
+        $preview = route('admin.notifications.preview');
+
+        $this->get($preview)->assertRedirect(route('login'));
+        $this->actingAs($member)->get($preview)->assertForbidden();
+        $this->actingAs($admin)->get($preview)->assertOk()->assertSee('No notifications yet.');
+
+        foreach (range(1, 6) as $number) {
+            $admin->notifications()->create([
+                'notification_type' => 'Announcement',
+                'title' => 'Admin notice '.$number,
+                'message' => 'Message '.$number,
+                'created_at' => now(),
+            ]);
+        }
+        $otherAdmin->notifications()->create([
+            'notification_type' => 'Announcement',
+            'title' => 'Private notice',
+            'message' => 'Only the other admin can see this.',
+            'created_at' => now(),
+        ]);
+
+        $this->get($preview)->assertOk()
+            ->assertSeeInOrder(['Admin notice 6', 'Admin notice 5', 'Admin notice 2'])
+            ->assertDontSee('Admin notice 1')
+            ->assertDontSee('Private notice');
+        $this->get(route('admin.notifications.index'))->assertOk()
+            ->assertSee('class="portal-notification-menu" name="admin-header-menu"', false)
+            ->assertSee('class="user-menu" name="admin-header-menu"', false)
+            ->assertSee('aria-controls="admin-notification-panel"', false)
+            ->assertSee('data-notification-preview="'.$preview.'"', false)
+            ->assertSeeText('View all')
+            ->assertSee('Admin notice 1');
+    }
+
     public function test_members_can_manage_only_their_own_notification_history(): void
     {
         Mail::fake();
@@ -122,14 +162,29 @@ class NotificationManagementTest extends TestCase
         $membership = $this->makeMembership($member, today()->toDateString(), today()->addDays(30)->toDateString());
         $notification = app(NotificationService::class)->create($member, 'Announcement', 'Notice', 'Account-specific notice.');
         $otherNotification = app(NotificationService::class)->create($otherMember, 'Announcement', 'Private', 'Other user notice.');
+        $preview = route('member.notifications.preview');
 
-        $this->actingAs($member)
-            ->get(route('member.notifications.index'))
+        $this->get($preview)->assertRedirect(route('login'));
+        $this->actingAs($member)->get($preview)->assertOk()
+            ->assertSee('Account-specific notice.')
+            ->assertSee(route('member.notifications.open', $notification))
+            ->assertDontSee('Other user notice.');
+
+        $this->get(route('member.notifications.index'))
             ->assertOk()
+            ->assertSee('class="portal-notification-menu" name="member-header-menu"', false)
+            ->assertSee('class="user-menu" name="member-header-menu"', false)
+            ->assertSee('data-notification-preview="'.$preview.'"', false)
+            ->assertSee('class="portal-notification-inbox" href="'.route('member.notifications.index').'"', false)
             ->assertSee('Account-specific notice.')
             ->assertDontSee('Other user notice.')
             ->assertSee('Email: Sent')
             ->assertSee('In-system: Sent');
+
+        $noticeUrl = route('member.notifications.index', ['notification' => $notification->getKey()]);
+        $this->get(route('member.notifications.open', $notification))->assertRedirect($noticeUrl);
+        $this->get($noticeUrl)->assertOk()->assertSee('Account-specific notice.')->assertDontSee('Other user notice.');
+        $this->get(route('member.notifications.open', $otherNotification))->assertNotFound();
 
         $this->patch(route('member.notifications.read', $notification))
             ->assertRedirect(route('member.notifications.index'));
@@ -152,7 +207,7 @@ class NotificationManagementTest extends TestCase
         Mail::fake();
         $sevenDayMember = $this->makeUser('Member', 'seven@example.test');
         $threeDayMember = $this->makeUser('Member', 'three@example.test');
-        $this->makeMembership($sevenDayMember, '2026-04-01', '2026-04-22');
+        $sevenDayMembership = $this->makeMembership($sevenDayMember, '2026-04-01', '2026-04-22');
         $this->makeMembership($threeDayMember, '2026-04-01', '2026-04-18');
 
         $this->artisan('notifications:membership-reminders')->assertSuccessful();
@@ -161,6 +216,7 @@ class NotificationManagementTest extends TestCase
         $this->assertDatabaseHas('notifications', [
             'user_id' => $sevenDayMember->user_id,
             'title' => 'Membership expires in 7 days',
+            'related_record_id' => $sevenDayMembership->getKey(),
         ]);
         $this->assertDatabaseHas('notifications', [
             'user_id' => $threeDayMember->user_id,
@@ -168,6 +224,10 @@ class NotificationManagementTest extends TestCase
         ]);
         $this->assertSame(2, NotificationDelivery::query()->where('delivery_channel', 'Email')->where('delivery_status', 'Sent')->count());
         Mail::assertSent(NotificationEmail::class, 2);
+
+        $reminder = $sevenDayMember->notifications()->sole();
+        $this->actingAs($sevenDayMember)->get(route('member.notifications.open', $reminder))
+            ->assertRedirect(route('member.memberships.index', ['membership' => $sevenDayMembership->getKey()]).'#membership-history-heading');
 
         $this->artisan('notifications:membership-reminders')
             ->expectsOutputToContain('suppressed 2 duplicate(s)')

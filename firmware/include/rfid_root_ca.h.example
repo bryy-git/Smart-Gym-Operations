@@ -1,0 +1,4 @@
+#pragma once
+
+// Paste the root CA certificate for the deployed HTTPS server as PEM.
+constexpr char rfidRootCa[] = R"PEM()PEM";

@@ -4,7 +4,7 @@ const encodeHex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padSt
 
 const messages = {
     'RFID-WIFI SAVED': 'Device ready. Wi-Fi is saved and the attendance server responded.',
-    'RFID-WIFI SERVER-ERROR': 'Wi-Fi connected, but the ESP32 could not reach the attendance server. Check that Laravel is running and reachable from this network. The previous settings were kept.',
+    'RFID-WIFI SERVER-ERROR': 'Wi-Fi connected, but the ESP32 could not verify the attendance server. Check the firmware URL, TLS certificate and network access. The previous settings were kept.',
     'RFID-WIFI AUTH-ERROR': 'Wi-Fi connected, but Laravel rejected this ESP32. Check the device token. The previous settings were kept.',
     'RFID-WIFI FAILED': 'Could not connect. Check the Wi-Fi name and password. The previous settings were kept.',
     'RFID-WIFI INVALID': 'The ESP32 rejected the Wi-Fi settings.',
@@ -73,13 +73,14 @@ document.addEventListener('click', async (event) => {
     try {
         attendanceUrl = new URL(panel.dataset.attendanceEndpoint);
     } catch {
-        // Validation below shows the local URL format.
+        // Validation below handles a missing or invalid server URL.
     }
-    if (!attendanceUrl || attendanceUrl.protocol !== 'http:'
-        || !/^(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(attendanceUrl.hostname)
+    const privateHttp = attendanceUrl?.protocol === 'http:' &&
+        /^(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}$/.test(attendanceUrl.hostname);
+    if (!attendanceUrl || (attendanceUrl.protocol !== 'https:' && !privateHttp)
         || attendanceUrl.username || attendanceUrl.password || attendanceUrl.search || attendanceUrl.hash
         || !attendanceUrl.pathname.endsWith('/api/rfid/scans') || attendanceUrl.href.length > 200) {
-        feedback.textContent = 'The attendance server address could not be detected. Turn on the laptop hotspot and reload this page.';
+        feedback.textContent = 'The attendance server URL is unavailable. Check APP_URL for a hosted site or connect to the local gym network.';
         return;
     }
 

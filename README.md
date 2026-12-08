@@ -52,8 +52,12 @@ Access to pages and actions is controlled by role-based authorization.
     role-specific dashboards.
 -   Authenticated users can update their profile and password through
     `/profile`.
--   Password-reset links use the configured Laravel mailer and expire
-    according to the application password-reset configuration.
+-   Members can request a single-use password reset code at the front desk.
+    Admin or Staff issue the code from the member's profile after confirming
+    their identity. The member redeems it at `/password/reset`.
+-   For Admin and Staff account recovery, a system operator can issue a code
+    with `php artisan accounts:team-reset-code account@example.com` and give it
+    directly to the verified account holder.
 -   Admin and Staff dashboards summarize attendance and current
     occupancy.
 -   The Member dashboard displays the signed-in member's visits,
@@ -61,6 +65,11 @@ Access to pages and actions is controlled by role-based authorization.
 
 ### Members and Memberships
 
+-   Visitors can submit an account application at `/create-account` and ask
+    the gym front desk for an update.
+-   Admin and Staff review applications under **Members → Online applications**.
+    Approval creates a Member login and profile. Pending applications expire
+    after 30 days. Registration and password recovery work without email delivery.
 -   Admin and Staff can manage membership plans.
 -   Members can request membership purchases and renewals from active
     plans.
@@ -246,7 +255,8 @@ migrations on a new local database. Do not use
 keep.
 
 After importing `schema.sql` on a new installation, run `php artisan migrate`
-to apply the remaining schema changes, including the concern tables.
+to apply the remaining schema changes, including the concern tables and online
+application credentials.
 
 ### 7. Generate the application key
 
@@ -287,8 +297,8 @@ development environment, run the scheduler in a separate terminal:
 php artisan schedule:work
 ```
 
-The scheduler is used for tasks such as automatic closure of open
-attendance sessions and membership-expiration reminders. In production,
+The scheduler closes open attendance sessions, sends membership-expiration
+reminders, and expires pending online applications. In production,
 configure the host's scheduler to execute Laravel's schedule runner
 every minute.
 
@@ -367,9 +377,11 @@ structure. Important project directories include:
 The current project scope is a responsive web application for gym
 operations.
 
-The following integrations are not part of the current implementation
-scope: - RFID / ESP32 hardware-based access control - Payment gateway
-integration - SMS notification delivery - Native mobile application
+The project also supports RFID attendance and access control using an
+ESP32 with MFRC522 readers. The PlatformIO project is under `firmware/`.
+Use the example headers in `firmware/include/` to configure a device.
+A hosted HTTPS endpoint requires the server's trusted root CA certificate
+and an RFID device token that matches the server's `RFID_DEVICE_TOKEN`.
 
 Payment records currently represent payments confirmed and entered by an
 authorized operator; they are not proof of a transaction processed by an

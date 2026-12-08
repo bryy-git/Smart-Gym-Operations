@@ -7,7 +7,7 @@
     $weekdaySample = $schedules->get(1, collect())->first() ?? $schedules->flatten()->first();
     $scheduleRows = [
         ['label' => 'Monday to Friday', 'schedule' => $weekdaySample, 'action' => route('admin.operating-schedules.weekdays.update')],
-        ['label' => 'Saturday', 'schedule' => $schedules->get(6, collect())->first()],
+        ['label' => 'Saturday', 'schedule' => $schedules->get(6, collect())->first(), 'day' => 6],
         ['label' => 'Sunday', 'schedule' => $schedules->get(7, collect())->first()],
     ];
 @endphp
@@ -23,26 +23,37 @@
         @foreach ($scheduleRows as $row)
             @php
                 $schedule = $row['schedule'];
+                $day = $row['day'] ?? null;
                 $rowId = 'hours-'.$loop->index;
             @endphp
-            @if ($schedule)
-                <form class="record-directory-entry js-loading-form" method="POST" action="{{ $row['action'] ?? route('admin.operating-schedules.update', $schedule) }}" aria-labelledby="{{ $rowId }}">
+            @if ($schedule || $day)
+                @php
+                    $action = $row['action'] ?? ($schedule
+                        ? route('admin.operating-schedules.update', $schedule)
+                        : route('admin.operating-schedules.store'));
+                    $isOpen = $schedule?->is_open ?? false;
+                @endphp
+                <form class="record-directory-entry js-loading-form" method="POST" action="{{ $action }}" aria-labelledby="{{ $rowId }}">
                     @csrf
-                    @method('PUT')
+                    @if ($schedule)
+                        @method('PUT')
+                    @else
+                        <input type="hidden" name="day_of_week" value="{{ $day }}">
+                    @endif
                     <div class="record-directory-list-heading">
                         <h3 id="{{ $rowId }}">{{ $row['label'] }}</h3>
-                        <span class="record-directory-status">{{ $schedule->is_open ? 'Open' : 'Closed' }}</span>
+                        <span class="record-directory-status">{{ $isOpen ? 'Open' : 'Closed' }}</span>
                     </div>
                     <div class="record-directory-filters">
                         <div>
                             <label for="{{ $rowId }}-open">Opens at</label>
-                            <input id="{{ $rowId }}-open" name="opening_time" type="time" value="{{ substr($schedule->opening_time, 0, 5) }}" required>
+                            <input id="{{ $rowId }}-open" name="opening_time" type="time" value="{{ substr($schedule?->opening_time ?? '06:00', 0, 5) }}" required>
                         </div>
                         <div>
                             <label for="{{ $rowId }}-close">Closes at</label>
-                            <input id="{{ $rowId }}-close" name="closing_time" type="time" value="{{ substr($schedule->closing_time, 0, 5) }}" required>
+                            <input id="{{ $rowId }}-close" name="closing_time" type="time" value="{{ substr($schedule?->closing_time ?? '22:00', 0, 5) }}" required>
                         </div>
-                        <label class="record-directory-check"><input type="checkbox" name="closed" value="1" @checked(! $schedule->is_open)> Closed</label>
+                        <label class="record-directory-check"><input type="checkbox" name="closed" value="1" @checked(! $isOpen)> Closed</label>
                         <input type="hidden" name="is_open" value="1">
                         <button class="record-directory-button" type="submit" data-loading-label="Saving...">Save hours</button>
                     </div>

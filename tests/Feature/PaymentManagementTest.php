@@ -181,6 +181,34 @@ class PaymentManagementTest extends BaseTestCase
         $this->assertDatabaseCount('payments', 0);
     }
 
+    public function test_admin_payment_cards_count_distinct_memberships_and_follow_payment_filters(): void
+    {
+        $member = $this->makeMember();
+        $monthly = $this->makeMembership($member);
+        $renewal = $this->makeMembership($member, $monthly->plan);
+        $annual = $this->makeMembership($member, MembershipPlan::create([
+            'plan_name' => 'Annual', 'duration_days' => 365, 'price' => '1500.00', 'plan_status' => 'Active',
+        ]));
+
+        $this->makePayment($monthly, 'MONTHLY-1');
+        $this->makePayment($monthly, 'MONTHLY-2');
+        $this->makePayment($renewal, 'RENEWAL')->update(['payment_method' => 'Card']);
+        $this->makePayment($annual, 'ANNUAL', '1500.00')->update(['payment_method' => 'Card']);
+
+        $admin = $this->makeUser('Admin', 'payment-summary-admin@example.test');
+        $this->actingAs($admin)->get(route('admin.payments.index'))->assertOk()
+            ->assertSeeInOrder(['Memberships by plan', '<dt>Monthly</dt>', '<dd>2</dd>', '<dt>Annual</dt>', '<dd>1</dd>'], false);
+        $this->get(route('admin.payments.index', ['method' => 'Cash']))->assertOk()
+            ->assertSeeInOrder(['Based on matching payments', '<dt>Monthly</dt>', '<dd>1</dd>'], false)
+            ->assertDontSee('<dt>Annual</dt>', false);
+        $this->get(route('admin.payments.index', ['method' => 'GCash']))->assertOk()
+            ->assertSee('No memberships match these payment filters.');
+
+        $staff = $this->makeUser('Staff', 'payment-summary-staff@example.test');
+        $this->actingAs($staff)->get(route('staff.payments.index'))->assertOk()
+            ->assertDontSee('Memberships by plan');
+    }
+
     public function test_payments_can_be_filtered_by_an_inclusive_date_range_and_existing_filters(): void
     {
         $membership = $this->makeMembership($this->makeMember());
@@ -333,9 +361,9 @@ class PaymentManagementTest extends BaseTestCase
         ]);
     }
 
-    private function makeMembership(Member $member): Membership
+    private function makeMembership(Member $member, ?MembershipPlan $plan = null): Membership
     {
-        $plan = MembershipPlan::create([
+        $plan ??= MembershipPlan::create([
             'plan_name' => 'Monthly',
             'duration_days' => 30,
             'price' => '100.00',

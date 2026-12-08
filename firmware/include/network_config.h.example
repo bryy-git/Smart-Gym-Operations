@@ -1,0 +1,6 @@
+#pragma once
+
+constexpr char wifiName[] = "";
+constexpr char wifiPassword[] = "";
+constexpr char serverAttendanceUrl[] = "https://gym.example.com/api/rfid/scans";
+constexpr char rfidDeviceToken[] = "";

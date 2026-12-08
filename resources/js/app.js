@@ -309,6 +309,59 @@ const initializeFormFeedback = () => {
     document.getElementById('validation-summary')?.focus();
 };
 
+const initializeNotificationMenu = (signal) => {
+    const menu = document.querySelector('[data-notification-menu]');
+    if (!menu) return;
+
+    const trigger = menu.querySelector('summary');
+    const preview = menu.querySelector('[data-notification-preview]');
+    const accountMenu = menu.parentElement.querySelector('.user-menu');
+
+    const showStatus = (message) => {
+        const status = document.createElement('p');
+        status.className = 'portal-notification-state';
+        status.textContent = message;
+        preview.replaceChildren(status);
+    };
+
+    menu.addEventListener('toggle', async () => {
+        if (!menu.open) return;
+        if (accountMenu?.open) accountMenu.open = false;
+        if (preview.getAttribute('aria-busy') === 'true') return;
+
+        preview.setAttribute('aria-busy', 'true');
+        showStatus('Loading notifications…');
+        try {
+            const response = await fetch(preview.dataset.notificationPreview, {
+                headers: { Accept: 'text/html' },
+                redirect: 'error',
+                signal,
+            });
+            if (!response.ok) throw new Error('Unable to load notifications');
+            preview.innerHTML = await response.text();
+        } catch {
+            if (!signal.aborted) showStatus('Could not load notifications. Close and reopen to try again.');
+        } finally {
+            preview.removeAttribute('aria-busy');
+        }
+    }, { signal });
+
+    accountMenu?.addEventListener('toggle', () => {
+        if (accountMenu.open && menu.open) menu.open = false;
+    }, { signal });
+    document.addEventListener('click', (event) => {
+        if (menu.open && !menu.contains(event.target)) menu.open = false;
+    }, { signal });
+    menu.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !menu.open) return;
+
+        event.preventDefault();
+        menu.open = false;
+        trigger.focus();
+    }, { signal });
+    document.addEventListener('turbo:before-cache', () => { menu.open = false; }, { signal });
+};
+
 const initializeThemeToggle = () => {
     const toggle = document.querySelector('[data-theme-toggle]');
     if (!toggle) return;
@@ -450,6 +503,7 @@ const initializeApplication = () => {
     initializePaymentPdfDialog();
     initializeChartDataDialogs(pageController.signal);
     initializeFormFeedback();
+    initializeNotificationMenu(pageController.signal);
     initializeTeamAccessDialogs(pageController.signal);
     initializeThemeToggle();
     if (initialLoad || document.body.classList.contains('landing')) {

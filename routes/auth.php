@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthenticatedSessionController;
+use App\Http\Controllers\OnlineApplicationController;
 use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\ProfileController;
 use Illuminate\Support\Facades\Route;
@@ -13,14 +14,15 @@ Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
     ->middleware('auth')
     ->name('logout');
 
-Route::get('/forgot-password', [PasswordResetController::class, 'create'])->name('password.request');
-Route::post('/forgot-password', [PasswordResetController::class, 'storeLink'])
-    ->middleware('throttle:5,1')
-    ->name('password.email');
-Route::get('/password/reset/{token}', [PasswordResetController::class, 'edit'])->name('password.reset');
+Route::get('/password/reset', [PasswordResetController::class, 'edit'])->name('password.reset');
 Route::put('/password/reset', [PasswordResetController::class, 'update'])
-    ->middleware('throttle:6,1')
+    ->middleware('throttle:6,1,password-reset')
     ->name('password.update');
+
+Route::middleware('guest')->controller(OnlineApplicationController::class)->group(function (): void {
+    Route::get('/create-account', 'create')->name('applications.create');
+    Route::post('/create-account', 'store')->middleware('throttle:5,1,application-submit')->name('applications.store');
+});
 
 Route::middleware(['auth', 'active.account'])->group(function (): void {
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');

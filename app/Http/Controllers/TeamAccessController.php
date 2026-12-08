@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -22,7 +23,13 @@ class TeamAccessController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $request->validate(['first_name' => ['required','string','max:100'], 'last_name' => ['required','string','max:100'], 'email' => ['required','email','max:190','unique:users,email'], 'role' => ['required', Rule::in(['Admin','Staff'])], 'password' => ['required','string','min:8']]);
+        $data = $request->validate([
+            'first_name' => ['required', 'string', 'max:100'],
+            'last_name' => ['required', 'string', 'max:100'],
+            'email' => ['required', 'email', 'max:190', 'unique:users,email'],
+            'role' => ['required', Rule::in(['Admin', 'Staff'])],
+            'password' => ['required', 'string', Password::default()],
+        ]);
         $data += $this->validateRfidCard($request);
         $passwordHash = Hash::make($data['password']);
         DB::transaction(function () use ($request, $data, $passwordHash): void {

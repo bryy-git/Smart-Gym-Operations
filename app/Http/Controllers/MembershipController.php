@@ -216,7 +216,12 @@ class MembershipController extends Controller
     public function memberIndex(Request $request): View
     {
         $member = $this->memberForUser($request);
+        $requestedMembershipId = $request->integer('membership');
+        $focusedMembershipId = $requestedMembershipId > 0 && $member->memberships()->whereKey($requestedMembershipId)->exists()
+            ? $requestedMembershipId
+            : null;
         $memberships = $member->memberships()
+            ->when($focusedMembershipId, fn ($query, $id) => $query->whereKey($id))
             ->with('plan')
             ->withSum('payments as paid_total', 'amount')
             ->orderByDesc('start_date')
@@ -238,6 +243,7 @@ class MembershipController extends Controller
         return view('memberships.member-index', [
             'member' => $member,
             'memberships' => $memberships,
+            'focusedMembershipId' => $focusedMembershipId,
             'requests' => $requests,
             'latestMembership' => $latestMembership,
             'canRequestRenewal' => $canRequestRenewal,

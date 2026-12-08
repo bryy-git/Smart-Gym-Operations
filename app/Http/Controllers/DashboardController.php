@@ -258,26 +258,17 @@ class DashboardController extends Controller
         $calendarStart = $yearStart->copy()->startOfWeek(Carbon::MONDAY);
         $calendarEnd = $nextYear->copy()->subDay()->endOfWeek(Carbon::SUNDAY)->startOfDay();
         $dayCount = (int) $calendarStart->diffInDays($calendarEnd) + 1;
-        $sessions = $member->attendances()
+        $checkIns = $member->attendances()
+            ->where('check_in_at', '>=', $yearStart->copy()->setTimezone($now->timezone))
             ->where('check_in_at', '<', $nextYear->copy()->setTimezone($now->timezone))
-            ->where('check_out_at', '>', $yearStart->copy()->setTimezone($now->timezone))
-            ->where('check_out_at', '<=', $now)
-            ->orderBy('check_in_at')
-            ->get(['check_in_at', 'check_out_at']);
+            ->where('check_in_at', '<=', $now)
+            ->select('check_in_at')
+            ->cursor();
 
-        $secondsByDay = [];
-        $countedThrough = $yearStart;
-        foreach ($sessions as $session) {
-            // Count overlapping records only once, including sessions that began before this year.
-            $start = $session->check_in_at->setTimezone(Attendance::DISPLAY_TIMEZONE)->max($countedThrough);
-            $end = $session->check_out_at->setTimezone(Attendance::DISPLAY_TIMEZONE)->min($nextYear);
-
-            while ($start->lt($end)) {
-                $date = $start->toDateString();
-                $segmentEnd = $start->copy()->startOfDay()->addDay()->min($end);
-                $secondsByDay[$date] = ($secondsByDay[$date] ?? 0) + ($segmentEnd->timestamp - $start->timestamp);
-                $countedThrough = $start = $segmentEnd;
-            }
+        $visitedDates = [];
+        foreach ($checkIns as $visit) {
+            $date = $visit->check_in_at->setTimezone(Attendance::DISPLAY_TIMEZONE)->toDateString();
+            $visitedDates[$date] = true;
         }
 
         $days = [];
@@ -285,7 +276,7 @@ class DashboardController extends Controller
             $date = $calendarStart->copy()->addDays($offset);
             $days[] = [
                 'date' => $date,
-                'seconds' => $secondsByDay[$date->toDateString()] ?? 0,
+                'visited' => isset($visitedDates[$date->toDateString()]),
                 'outside' => $date->year !== $year,
             ];
         }
@@ -300,8 +291,7 @@ class DashboardController extends Controller
             'days' => $days,
             'months' => $months,
             'weekCount' => intdiv($dayCount, 7),
-            'activeDays' => count($secondsByDay),
-            'totalSeconds' => array_sum($secondsByDay),
+            'hasVisits' => $visitedDates !== [],
         ];
     }
 }

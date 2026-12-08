@@ -93,12 +93,19 @@
 .member-calendar-days { grid-template-rows: repeat(7, var(--member-calendar-cell)); grid-auto-flow: column; }
 .member-calendar-day { display: block; width: var(--member-calendar-cell, .55rem); height: var(--member-calendar-cell, .55rem); border: 1px solid rgb(255 255 255 / 12%); border-radius: .15rem; }
 .member-calendar-outside { border-color: transparent; }
-.member-calendar-level-0 { background: #303030; }
-.member-calendar-level-1 { background: #666; }
-.member-calendar-level-2 { background: #969696; }
-.member-calendar-level-3 { background: #c4c4c4; }
-.member-calendar-level-4 { background: #f1f1f1; }
-.member-calendar-legend { display: flex; justify-content: flex-end; align-items: center; gap: .3rem; color: var(--directory-muted); font-size: .75rem; }
+.member-calendar-visited { border-color: var(--directory-text); background: var(--directory-text); }
+.member-calendar-no-visit { border-color: var(--directory-border); background: var(--directory-control); }
+.member-calendar-upcoming { border: 1px dashed var(--directory-border); }
+.member-calendar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .3rem .9rem;
+    color: var(--directory-muted);
+    font-size: .75rem;
+}
+.member-calendar-legend > span { display: inline-flex; align-items: center; gap: .35rem; }
+.member-calendar-legend .member-calendar-day { width: .65rem; height: .65rem; }
 
 @container member-dashboard (min-width: 48rem) {
     .member-dashboard-overview { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); }

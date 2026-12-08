@@ -23,6 +23,10 @@ foreach (['admin', 'staff'] as $audience) {
 
             Route::get('/operating-schedules', [OperatingScheduleController::class, $audience === 'admin' ? 'adminIndex' : 'publicIndex'])->name('operating-schedules.index');
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+            if ($audience === 'admin') {
+                Route::get('/notifications/preview', [NotificationController::class, 'preview'])->name('notifications.preview');
+            }
+            Route::get('/notifications/{notification}/view', [NotificationController::class, 'open'])->whereNumber('notification')->name('notifications.open');
             Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->whereNumber('notification')->name('notifications.read');
             Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->whereNumber('notification')->name('notifications.destroy');
 

@@ -57,6 +57,7 @@ class ConcernManagementTest extends TestCase
             $table->string('notification_type');
             $table->string('title');
             $table->text('message');
+            $table->unsignedBigInteger('related_record_id')->nullable();
             $table->boolean('is_read');
             $table->dateTime('created_at');
         });
@@ -103,11 +104,15 @@ class ConcernManagementTest extends TestCase
         $this->assertNotNull($concern->fresh()->resolved_at);
         $this->assertDatabaseCount('concern_replies', 3);
         $this->assertDatabaseCount('notifications', 2);
-        $this->assertDatabaseHas('notifications', ['user_id' => $member->user_id, 'notification_type' => 'Concern update']);
+        $this->assertDatabaseHas('notifications', [
+            'user_id' => $member->user_id, 'notification_type' => 'Concern update', 'related_record_id' => $concern->getKey(),
+        ]);
         Queue::assertPushed(DeliverNotificationEmail::class, 2);
 
         $this->actingAs($member)->get(route('member.concerns.index'))->assertOk()
             ->assertSee($memberUrl.'#concern-experience')->assertSeeText('Rate experience');
+        $this->get(route('member.notifications.open', $member->notifications()->latest('notification_id')->firstOrFail()))
+            ->assertRedirect($memberUrl);
         $this->get($memberUrl)->assertOk()
             ->assertSeeText('Rate your experience')->assertSeeText('The belt has been tightened.')
             ->assertDontSeeText('Send reply');

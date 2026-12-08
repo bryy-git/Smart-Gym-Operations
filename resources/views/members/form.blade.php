@@ -38,11 +38,12 @@
         @if ($creating)
             <div class="field">
                 <label for="password">Initial Password</label>
-                <input id="password" name="password" type="password" minlength="12" required autocomplete="new-password">
+                <input id="password" name="password" type="password" minlength="8" required autocomplete="new-password" aria-describedby="initial-password-help">
+                <small id="initial-password-help">Use at least 8 characters, including a letter and a number.</small>
             </div>
             <div class="field">
                 <label for="password_confirmation">Confirm Password</label>
-                <input id="password_confirmation" name="password_confirmation" type="password" minlength="12" required autocomplete="new-password">
+                <input id="password_confirmation" name="password_confirmation" type="password" minlength="8" required autocomplete="new-password">
             </div>
         @endif
         <div class="field">

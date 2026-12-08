@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\MemberManagementController;
+use App\Http\Controllers\OnlineApplicationController;
+use App\Http\Controllers\PasswordResetController;
 use App\Http\Controllers\RfidEnrollmentController;
 use Illuminate\Support\Facades\Route;
 
@@ -10,6 +12,16 @@ foreach (['admin', 'staff'] as $audience) {
         ->name($audience.'.')
         ->controller(MemberManagementController::class)
         ->group(function (): void {
+            Route::get('/member-applications', [OnlineApplicationController::class, 'index'])->name('applications.index');
+            Route::get('/member-applications/{application}', [OnlineApplicationController::class, 'review'])
+                ->whereNumber('application')->name('applications.review');
+            Route::patch('/member-applications/{application}', [OnlineApplicationController::class, 'decide'])
+                ->whereNumber('application')->name('applications.decide');
+            Route::get('/members/{member}/password-reset', [PasswordResetController::class, 'memberReset'])
+                ->whereNumber('member')->name('members.password-reset');
+            Route::post('/members/{member}/password-reset', [PasswordResetController::class, 'issueForMember'])
+                ->whereNumber('member')->name('members.password-reset.issue');
+
             Route::post('/rfid-enrollments', [RfidEnrollmentController::class, 'store'])->name('rfid-enrollments.store');
             Route::get('/rfid-enrollments/{enrollment}', [RfidEnrollmentController::class, 'show'])
                 ->whereUuid('enrollment')->name('rfid-enrollments.show');

@@ -23,6 +23,8 @@ Route::middleware(['auth', 'active.account', 'role:Member'])
 
         Route::get('/operating-schedules', [OperatingScheduleController::class, 'publicIndex'])->name('operating-schedules.index');
         Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+        Route::get('/notifications/preview', [NotificationController::class, 'preview'])->name('notifications.preview');
+        Route::get('/notifications/{notification}/view', [NotificationController::class, 'open'])->whereNumber('notification')->name('notifications.open');
         Route::patch('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->whereNumber('notification')->name('notifications.read');
         Route::delete('/notifications/{notification}', [NotificationController::class, 'destroy'])->whereNumber('notification')->name('notifications.destroy');
         Route::get('/attendance', [AttendanceController::class, 'memberIndex'])->name('attendance.index');

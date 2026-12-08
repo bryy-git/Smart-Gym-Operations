@@ -22,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('notifications:membership-reminders')
             ->dailyAt('08:00')
             ->withoutOverlapping();
+        $schedule->command('applications:expire')->hourly();
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
@@ -31,5 +32,5 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo('/login');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->dontFlash('token');
     })->create();

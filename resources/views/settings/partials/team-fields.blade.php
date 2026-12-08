@@ -31,7 +31,8 @@
         </label>
     @else
         <label>Temporary password
-            <input name="password" type="password" minlength="8" autocomplete="new-password" required>
+            <input name="password" type="password" minlength="8" autocomplete="new-password" required aria-describedby="team-password-help">
+            <small id="team-password-help">Use at least 8 characters, including a letter and a number.</small>
         </label>
     @endif
 </div>

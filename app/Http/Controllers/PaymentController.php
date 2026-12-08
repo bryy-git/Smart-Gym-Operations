@@ -13,6 +13,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Validation\Rule;
@@ -23,19 +24,37 @@ class PaymentController extends Controller
     public function index(Request $request): View
     {
         $filters = $this->paymentFilters($request);
-        $payments = $this->filteredPayments($filters)
+        $routePrefix = $this->routePrefix($request);
+        $paymentQuery = $this->filteredPayments($filters);
+        $planCounts = $routePrefix === 'admin.' ? $this->planCounts($paymentQuery) : null;
+        $payments = $paymentQuery
             ->with('membership.member.user')
             ->paginate(15)
             ->appends($request->query());
 
         return view('payments.index', [
-            'routePrefix' => $this->routePrefix($request),
+            'routePrefix' => $routePrefix,
             'payments' => $payments,
+            'planCounts' => $planCounts,
             'search' => $filters['search'] ?? '',
             'method' => $filters['method'] ?? '',
             'dateFrom' => $filters['date_from'] ?? '',
             'dateTo' => $filters['date_to'] ?? '',
         ]);
+    }
+
+    private function planCounts(Builder $payments): Collection
+    {
+        return DB::table('memberships')
+            ->join('membership_plans', 'membership_plans.plan_id', '=', 'memberships.plan_id')
+            ->whereIn('memberships.membership_id', (clone $payments)->reorder()->select('payments.membership_id'))
+            ->select('membership_plans.plan_name')
+            ->selectRaw('COUNT(*) AS membership_count')
+            ->groupBy('membership_plans.plan_id', 'membership_plans.plan_name')
+            ->orderByDesc('membership_count')
+            ->orderBy('membership_plans.plan_name')
+            ->orderBy('membership_plans.plan_id')
+            ->get();
     }
 
     public function downloadPdf(Request $request): Response|RedirectResponse

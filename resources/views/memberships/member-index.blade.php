@@ -49,6 +49,9 @@
 
 <section class="member-memberships-panel" aria-labelledby="membership-history-heading">
     <h2 id="membership-history-heading">Membership History</h2>
+    @if ($focusedMembershipId !== null)
+        <p><a href="{{ route('member.memberships.index') }}#membership-history-heading">View full membership history</a></p>
+    @endif
     @if ($memberships->isEmpty())
         <p class="member-memberships-empty">No membership records are available.</p>
     @else

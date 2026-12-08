@@ -10,6 +10,9 @@
     </div>
     <div class="button-row">
         <a class="button" href="{{ route($routePrefix.'members.edit', $member) }}">Edit</a>
+        @if ($user->role === 'Member' && $user->account_status === 'Active')
+            <a class="button secondary" href="{{ route($routePrefix.'members.password-reset', $member) }}">Reset password</a>
+        @endif
         @if ($member->member_status !== 'Inactive' || $user->account_status !== 'Disabled')
             <a class="button danger" href="{{ route($routePrefix.'members.status.confirm', [$member, 'Inactive']) }}">Deactivate</a>
         @endif

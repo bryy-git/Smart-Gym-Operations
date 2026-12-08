@@ -2,8 +2,13 @@
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <time.h>
 #include "network_config.h"
 #include "wifi_setup.h"
+
+#if __has_include("rfid_root_ca.h")
+#include "rfid_root_ca.h"
+#endif
 
 namespace {
 constexpr unsigned long connectTimeoutMs = 18000;
@@ -73,7 +78,26 @@ bool validLanEndpoint(const String &url)
         (address[0] == 172 && address[1] >= 16 && address[1] <= 31);
 }
 
-bool decodeCredentials(const String &encoded, Credentials &credentials)
+bool usesHttps(const String &url)
+{
+    return url.startsWith("https://");
+}
+
+bool validAttendanceEndpoint(const String &url)
+{
+    if (usesHttps(serverAttendanceUrl)) {
+        return url == serverAttendanceUrl && url.endsWith("/api/rfid/scans");
+    }
+
+    return validLanEndpoint(url);
+}
+
+bool clockIsReady()
+{
+    return time(nullptr) >= 1704067200; // January 1, 2024 UTC.
+}
+
+bool decodeCredentials(const String &encoded, Credentials &credentials, bool restoreSavedWifi = false)
 {
     const int separator = encoded.indexOf(':');
     const int endpointSeparator = separator >= 0 ? encoded.indexOf(':', separator + 1) : -1;
@@ -85,10 +109,15 @@ bool decodeCredentials(const String &encoded, Credentials &credentials)
     }
 
     if (endpointSeparator >= 0) {
-        if (!decodeHex(encoded.substring(endpointSeparator + 1), credentials.endpoint, sizeof(credentials.endpoint)) ||
-            !validLanEndpoint(credentials.endpoint)) return false;
+        if (!decodeHex(encoded.substring(endpointSeparator + 1), credentials.endpoint, sizeof(credentials.endpoint))) return false;
+        if (!validAttendanceEndpoint(credentials.endpoint)) {
+            // Keep the saved Wi-Fi when flashing firmware for a different HTTPS deployment.
+            if (!restoreSavedWifi || !usesHttps(serverAttendanceUrl) || !validAttendanceEndpoint(serverAttendanceUrl)) return false;
+            strlcpy(credentials.endpoint, serverAttendanceUrl, sizeof(credentials.endpoint));
+        }
     } else {
         // Older saved configurations contain just the SSID and password.
+        if (!validAttendanceEndpoint(serverAttendanceUrl)) return false;
         strlcpy(credentials.endpoint, serverAttendanceUrl, sizeof(credentials.endpoint));
     }
 
@@ -131,6 +160,18 @@ const char *attendanceEndpoint()
     return current.endpoint;
 }
 
+bool beginAttendanceRequest(HTTPClient &request, const String &url)
+{
+    request.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
+    if (!usesHttps(url)) return request.begin(url);
+
+#if __has_include("rfid_root_ca.h")
+    return clockIsReady() && rfidRootCa[0] != '\0' && request.begin(url, rfidRootCa);
+#else
+    return false;
+#endif
+}
+
 static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullptr)
 {
     String healthUrl = endpoint;
@@ -142,7 +183,7 @@ static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullp
     HTTPClient request;
     request.setConnectTimeout(2500);
     request.setTimeout(2500);
-    if (!request.begin(healthUrl)) return -1;
+    if (!beginAttendanceRequest(request, healthUrl)) return -1;
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Accept", "application/json");
     if (gymDisplay != nullptr) {
@@ -166,11 +207,13 @@ void connectSavedWifi()
 {
     strlcpy(current.ssid, wifiName, sizeof(current.ssid));
     strlcpy(current.password, wifiPassword, sizeof(current.password));
-    strlcpy(current.endpoint, serverAttendanceUrl, sizeof(current.endpoint));
+    if (validAttendanceEndpoint(serverAttendanceUrl)) {
+        strlcpy(current.endpoint, serverAttendanceUrl, sizeof(current.endpoint));
+    }
     Preferences preferences;
     if (preferences.begin("rfid-wifi", true)) {
         Credentials saved;
-        if (decodeCredentials(preferences.getString("settings"), saved)) current = saved;
+        if (decodeCredentials(preferences.getString("settings"), saved, true)) current = saved;
         preferences.end();
     }
 
@@ -178,6 +221,7 @@ void connectSavedWifi()
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
     connectWifi(current);
+    if (usesHttps(serverAttendanceUrl)) configTime(0, 0, "pool.ntp.org", "time.google.com");
 }
 
 bool handleWifiSetupByte(int byte)
@@ -219,7 +263,8 @@ bool wifiSetupInProgress()
 
     const bool connected = millis() - connectionStartedAt >= 500 &&
         WiFi.status() == WL_CONNECTED && WiFi.SSID() == candidate.ssid;
-    if (!connected && millis() - connectionStartedAt < connectTimeoutMs) return true;
+    const bool awaitingClock = connected && usesHttps(candidate.endpoint) && !clockIsReady();
+    if ((!connected || awaitingClock) && millis() - connectionStartedAt < connectTimeoutMs) return true;
 
     const int serverStatus = connected ? checkAttendanceApiAt(candidate.endpoint) : -1;
     bool saved = false;

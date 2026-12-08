@@ -6,6 +6,11 @@
 @php($memberView = $routePrefix === 'member.')
 <x-record-page :class="$memberView ? 'member-record-directory' : null" :data-bs-theme="$memberView ? 'dark' : null" title="Notification History"
     :description="$memberView ? 'Review updates about your membership and the gym.' : 'Review recent messages and check their delivery status.'">
+    <x-slot:actions>
+        @if ($focusedNotificationId > 0)
+            <a class="record-directory-button" href="{{ route($routePrefix.'notifications.index') }}">View all notifications</a>
+        @endif
+    </x-slot:actions>
     <section class="record-directory-panel" aria-labelledby="notification-records">
         <div class="record-directory-toolbar">
             <div class="record-directory-list-heading">
@@ -37,6 +42,9 @@
                     </ul>
                 </details>
                 <div class="record-directory-actions">
+                    @if ($focusedNotificationId === 0)
+                        <a class="record-directory-button" href="{{ route($routePrefix.'notifications.open', $notification) }}" aria-label="View {{ $notification->title }}">View</a>
+                    @endif
                     @unless ($notification->is_read)
                         <form class="js-loading-form" method="POST" action="{{ route($routePrefix.'notifications.read', $notification) }}">
                             @csrf
