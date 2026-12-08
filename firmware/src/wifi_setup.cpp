@@ -15,13 +15,12 @@ namespace {
 constexpr unsigned long connectTimeoutMs = 18000;
 constexpr unsigned long frameTimeoutMs = 3000;
 constexpr unsigned long attendanceReuseWindowMs = 3000;
-constexpr size_t maxEndpointLength = 200;
-constexpr size_t maxFrameLength = 2 * (32 + 64 + maxEndpointLength) + 2;
+constexpr size_t maxFrameLength = 2 * (32 + 64 + maxAttendanceEndpointLength) + 2;
 
 struct Credentials {
     char ssid[33] = {};
     char password[65] = {};
-    char endpoint[maxEndpointLength + 1] = {};
+    char endpoint[maxAttendanceEndpointLength + 1] = {};
 };
 
 Credentials current;
@@ -176,15 +175,16 @@ void resetAttendanceConnection()
     attendanceTls.stop();
 }
 
-bool beginAttendanceRequest(HTTPClient &request, const String &url)
+bool beginAttendanceRequest(HTTPClient &request, const String &url, bool reuseConnection)
 {
     request.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     const bool secure = usesHttps(url);
-    request.setReuse(secure);
+    request.setReuse(secure && reuseConnection);
     if (!secure) return request.begin(url);
 
 #if __has_include("rfid_root_ca.h")
     if (!clockIsReady() || rfidRootCa[0] == '\0') return false;
+    if (!reuseConnection) return request.begin(url, rfidRootCa);
     const unsigned long now = millis();
     if (now - lastAttendanceRequestAt >= attendanceReuseWindowMs) resetAttendanceConnection();
     lastAttendanceRequestAt = now;
@@ -203,10 +203,10 @@ static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullp
     healthUrl.remove(lastSlash + 1);
     healthUrl += "health";
 
-    HTTPClient &request = attendanceRequest();
+    HTTPClient request;
     request.setConnectTimeout(2500);
     request.setTimeout(2500);
-    if (!beginAttendanceRequest(request, healthUrl)) return -1;
+    if (!beginAttendanceRequest(request, healthUrl, false)) return -1;
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Accept", "application/json");
     const char *headers[] = {gymDisplayHeader};
@@ -220,9 +220,9 @@ static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullp
     return result;
 }
 
-int checkAttendanceApi(String &gymDisplay)
+int checkAttendanceApi(const char *endpoint, String &gymDisplay)
 {
-    return checkAttendanceApiAt(attendanceEndpoint(), &gymDisplay);
+    return checkAttendanceApiAt(endpoint, &gymDisplay);
 }
 
 void connectSavedWifi()
