@@ -204,7 +204,7 @@ void sendAttendance(const char *reader, const char *uid)
         return;
     }
 
-    HTTPClient request;
+    HTTPClient &request = attendanceRequest();
     request.setConnectTimeout(3000);
     request.setTimeout(3000);
     if (!beginAttendanceRequest(request, attendanceEndpoint())) {
@@ -218,14 +218,14 @@ void sendAttendance(const char *reader, const char *uid)
     const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result", gymDisplayHeader};
     request.collectHeaders(responseHeaders, 3);
     const String payload = String("{\"reader\":\"") + reader + "\",\"uid\":\"" + uid + "\"}";
+    const unsigned long requestStartedAt = millis();
     const int status = request.POST(payload);
+    const unsigned long responseTimeMs = millis() - requestStartedAt;
     if (status <= 0 || status == HTTP_CODE_UNAUTHORIZED || status >= 500) {
         attendanceApiReady = false;
         lastApiCheckAt = millis();
     }
     if (status > 0) {
-        Serial.printf("Attendance HTTP %d: ", status);
-        Serial.println(request.getString());
         if (status == HTTP_CODE_OK) {
             openDoor();
         }
@@ -242,8 +242,11 @@ void sendAttendance(const char *reader, const char *uid)
                 showEntryDenial(result);
             }
         }
+        Serial.printf("Attendance HTTP %d in %lu ms: ", status, responseTimeMs);
+        Serial.println(request.getString());
     } else {
-        Serial.println("No attendance confirmation. Check the Laravel server before tapping again.");
+        Serial.printf("No attendance confirmation after %lu ms. Check the Laravel server before tapping again.\n",
+                      responseTimeMs);
     }
     request.end();
 }
@@ -253,6 +256,7 @@ void checkNetwork()
     const bool connected = WiFi.status() == WL_CONNECTED;
     const bool justConnected = connected && !wifiWasConnected;
     if (connected != wifiWasConnected) {
+        resetAttendanceConnection();
         wifiWasConnected = connected;
         attendanceApiReady = false;
         if (connected) {

@@ -2,6 +2,7 @@
 #include <HTTPClient.h>
 #include <Preferences.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <time.h>
 #include "network_config.h"
 #include "wifi_setup.h"
@@ -13,6 +14,7 @@
 namespace {
 constexpr unsigned long connectTimeoutMs = 18000;
 constexpr unsigned long frameTimeoutMs = 3000;
+constexpr unsigned long attendanceReuseWindowMs = 3000;
 constexpr size_t maxEndpointLength = 200;
 constexpr size_t maxFrameLength = 2 * (32 + 64 + maxEndpointLength) + 2;
 
@@ -30,6 +32,9 @@ bool receiving = false;
 bool connecting = false;
 unsigned long frameStartedAt = 0;
 unsigned long connectionStartedAt = 0;
+WiFiClientSecure attendanceTls;
+HTTPClient sharedAttendanceRequest;
+unsigned long lastAttendanceRequestAt = 0;
 
 int hexValue(char value)
 {
@@ -133,6 +138,7 @@ bool decodeCredentials(const String &encoded, Credentials &credentials, bool res
 
 void connectWifi(const Credentials &credentials)
 {
+    resetAttendanceConnection();
     WiFi.begin(credentials.ssid, credentials.password);
 }
 
@@ -160,13 +166,30 @@ const char *attendanceEndpoint()
     return current.endpoint;
 }
 
+HTTPClient &attendanceRequest()
+{
+    return sharedAttendanceRequest;
+}
+
+void resetAttendanceConnection()
+{
+    attendanceTls.stop();
+}
+
 bool beginAttendanceRequest(HTTPClient &request, const String &url)
 {
     request.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
-    if (!usesHttps(url)) return request.begin(url);
+    const bool secure = usesHttps(url);
+    request.setReuse(secure);
+    if (!secure) return request.begin(url);
 
 #if __has_include("rfid_root_ca.h")
-    return clockIsReady() && rfidRootCa[0] != '\0' && request.begin(url, rfidRootCa);
+    if (!clockIsReady() || rfidRootCa[0] == '\0') return false;
+    const unsigned long now = millis();
+    if (now - lastAttendanceRequestAt >= attendanceReuseWindowMs) resetAttendanceConnection();
+    lastAttendanceRequestAt = now;
+    attendanceTls.setCACert(rfidRootCa);
+    return request.begin(attendanceTls, url);
 #else
     return false;
 #endif
@@ -180,20 +203,19 @@ static int checkAttendanceApiAt(const char *endpoint, String *gymDisplay = nullp
     healthUrl.remove(lastSlash + 1);
     healthUrl += "health";
 
-    HTTPClient request;
+    HTTPClient &request = attendanceRequest();
     request.setConnectTimeout(2500);
     request.setTimeout(2500);
     if (!beginAttendanceRequest(request, healthUrl)) return -1;
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Accept", "application/json");
-    if (gymDisplay != nullptr) {
-        const char *headers[] = {gymDisplayHeader};
-        request.collectHeaders(headers, 1);
-    }
+    const char *headers[] = {gymDisplayHeader};
+    request.collectHeaders(headers, 1);
     const int result = request.GET();
     if (result == HTTP_CODE_OK && gymDisplay != nullptr) {
         *gymDisplay = request.header(gymDisplayHeader);
     }
+    if (result > 0) request.getString();
     request.end();
     return result;
 }
