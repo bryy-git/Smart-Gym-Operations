@@ -4,15 +4,13 @@
 #include <Ticker.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
-#include <Wire.h>
-#include <U8g2lib.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <atomic>
-#include <time.h>
 #include "network_config.h"
 #include "wifi_setup.h"
+#include "display.h"
 
 namespace {
 constexpr uint8_t sckPin = 18;
@@ -27,21 +25,11 @@ constexpr uint32_t doorServoFrequency = 50;
 constexpr uint32_t doorClosedPulseUs = 1100;
 constexpr uint32_t doorOpenPulseUs = 2100;
 constexpr uint32_t doorOpenDurationMs = 3000;
-constexpr uint8_t displaySdaPin = 32;
-constexpr uint8_t displaySclPin = 33;
-constexpr uint8_t displayAddress = 0x3C;
-constexpr unsigned long messageDuration = 3000;
 constexpr unsigned long apiCheckInterval = 15000;
-// MFRC522::PCD_Init configures a timer tick of approximately 25 microseconds.
+
 constexpr uint16_t cardProbeTimerTicks = 200;
 constexpr uint16_t cardSelectTimerTicks = 1000;
 
-U8G2_SSD1306_128X64_NONAME_F_HW_I2C display(U8G2_R0, U8X8_PIN_NONE, displaySclPin, displaySdaPin);
-bool displayReady = false;
-bool showingMessage = false;
-unsigned long messageStartedAt = 0;
-String closedGymDisplay;
-String lastIdleClockText;
 Ticker doorCloseTimer;
 bool doorServoReady = false;
 
@@ -64,182 +52,6 @@ void openDoor()
 
     doorCloseTimer.once_ms(doorOpenDurationMs, closeDoor);
     setDoorPosition(doorOpenPulseUs);
-}
-
-void drawCenteredLine(uint8_t row, const String &text)
-{
-    display.setFont(u8g2_font_6x10_tf);
-    const String line = text.substring(0, 20);
-    const int x = (128 - display.getStrWidth(line.c_str())) / 2;
-    const int baseline = row == 7 ? 62 : (row + 1) * 8 - 1;
-    display.drawStr(x, baseline, line.c_str());
-}
-
-void drawCenteredLargeLine(uint8_t row, const String &text)
-{
-    display.setFont(u8g2_font_helvB14_tf);
-    const String line = text.substring(0, 12);
-    const int x = (128 - display.getStrWidth(line.c_str())) / 2;
-    display.drawStr(x, row * 8 + 15, line.c_str());
-}
-
-String currentClockText()
-{
-    const time_t now = time(nullptr);
-    if (now < 1704067200) return "--:-- --";
-    struct tm localTime;
-    localtime_r(&now, &localTime);
-    char timeText[12];
-    strftime(timeText, sizeof(timeText), "%I:%M %p", &localTime);
-    return String(timeText);
-}
-
-void drawIdleHeader(const String &clockText)
-{
-    display.setFont(u8g2_font_5x7_tr);
-    display.drawStr(0, 7, "GLEAH GYM");
-    const int clockWidth = display.getStrWidth(clockText.c_str());
-    display.drawStr(128 - clockWidth, 7, clockText.c_str());
-    display.drawHLine(0, 10, 128);
-}
-
-void showIdleDisplay()
-{
-    digitalWrite(redLedPin, LOW);
-    if (displayReady) {
-        display.clearBuffer();
-        lastIdleClockText = currentClockText();
-        drawIdleHeader(lastIdleClockText);
-        if (closedGymDisplay.isEmpty()) {
-            drawCenteredLine(3, "TAP YOUR CARD");
-        } else {
-            const int separator = closedGymDisplay.indexOf('|');
-            drawCenteredLine(2, "GYM CLOSED");
-            drawCenteredLine(4, closedGymDisplay.substring(0, separator));
-            drawCenteredLine(5, closedGymDisplay.substring(separator + 1));
-        }
-        display.sendBuffer();
-    }
-    showingMessage = false;
-}
-
-void updateGymDisplay(const String &status)
-{
-    if (status != "OPEN" && status.indexOf('|') < 0) {
-        return;
-    }
-
-    const String next = status == "OPEN" ? String() : status;
-    if (next != closedGymDisplay) {
-        closedGymDisplay = next;
-        if (!showingMessage) showIdleDisplay();
-    }
-}
-
-void showEntryFeedback(bool rejected)
-{
-    digitalWrite(redLedPin, rejected ? HIGH : LOW);
-    messageStartedAt = millis();
-    showingMessage = true;
-}
-
-void showScanMessage(const char *message, bool rejected)
-{
-    showEntryFeedback(rejected);
-    if (displayReady) {
-        display.clearBuffer();
-        drawCenteredLine(3, message);
-        display.sendBuffer();
-    }
-}
-
-bool showEntryDenial(const String &result, const char *expiry)
-{
-    const char *firstLine;
-    const char *secondLine;
-    if (result == "card_not_registered") {
-        firstLine = "NOT";
-        secondLine = "REGISTERED";
-    } else if (result == "membership_expired") {
-        firstLine = "EXPIRED";
-        secondLine = "";
-    } else if (result == "no_active_membership") {
-        firstLine = "NO ACTIVE";
-        secondLine = "MEMBERSHIP";
-    } else if (result == "account_deactivated") {
-        firstLine = "ACCOUNT";
-        secondLine = "DEACTIVATED";
-    } else {
-        return false;
-    }
-
-    showEntryFeedback(true);
-    if (!displayReady) {
-        return true;
-    }
-
-    display.clearBuffer();
-    if (result == "card_not_registered") {
-        drawCenteredLargeLine(1, firstLine);
-        drawCenteredLine(4, secondLine);
-    } else if (result == "membership_expired") {
-        drawCenteredLargeLine(2, firstLine);
-        if (expiry && expiry[0]) drawCenteredLine(7, String("Exp: ") + expiry);
-    } else {
-        drawCenteredLine(2, firstLine);
-        drawCenteredLine(4, secondLine);
-    }
-    display.sendBuffer();
-    return true;
-}
-
-void initializeDisplay()
-{
-    if (!Wire.begin(displaySdaPin, displaySclPin, 100000)) {
-        Serial.println("Display I2C initialization failed.");
-        return;
-    }
-
-    Wire.beginTransmission(displayAddress);
-    if (Wire.endTransmission() != 0) {
-        Serial.println("No display I2C device found at 0x3C.");
-        return;
-    }
-
-    display.setI2CAddress(displayAddress << 1);
-    display.setBusClock(100000);
-    display.begin();
-    display.setFont(u8g2_font_6x10_tf);
-    displayReady = true;
-    showIdleDisplay();
-}
-
-void showWelcome(const String &name, const char *daysLeft)
-{
-    showEntryFeedback(false);
-    if (!displayReady) {
-        return;
-    }
-
-    display.clearBuffer();
-    if (name.isEmpty()) {
-        drawCenteredLargeLine(2, "WELCOME!");
-    } else {
-        drawCenteredLargeLine(1, "WELCOME,");
-        drawCenteredLargeLine(3, name.substring(0, 7) + "!");
-    }
-    if (daysLeft && daysLeft[0]) drawCenteredLine(7, String(daysLeft) + (strcmp(daysLeft, "1") == 0 ? " day left" : " days left"));
-    display.sendBuffer();
-}
-
-void showExitThankYou()
-{
-    showEntryFeedback(false);
-    if (!displayReady) return;
-    display.clearBuffer();
-    drawCenteredLargeLine(2, "THANK YOU,");
-    drawCenteredLargeLine(4, "COME AGAIN!");
-    display.sendBuffer();
 }
 
 struct Reader {
@@ -293,13 +105,13 @@ int postAttendance(const NetworkRequest &job, NetworkResult &result)
     HTTPClient &request = attendanceRequest();
     request.setConnectTimeout(rfidHttpConnectTimeoutMs);
     request.setTimeout(rfidHttpResponseTimeoutMs);
-    // Reuse the HTTP connection refreshed by the health poll when it is still open.
     if (!beginAttendanceRequest(request, job.endpoint, true)) return HTTPC_ERROR_CONNECTION_REFUSED;
 
     request.addHeader("Authorization", String("Bearer ") + rfidDeviceToken);
     request.addHeader("Content-Type", "application/json");
     request.addHeader("Accept", "application/json");
-    const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result", gymDisplayHeader, "Connection", "X-RFID-Days-Left", "X-RFID-Expiry"};
+    const char *responseHeaders[] = {"X-RFID-Welcome-Name", "X-RFID-Result", gymDisplayHeader,
+                                     "Connection", "X-RFID-Days-Left", "X-RFID-Expiry"};
     request.collectHeaders(responseHeaders, 6);
     const String payload = String("{\"reader\":\"") + job.reader + "\",\"uid\":\"" + job.uid + "\"}";
     const int status = request.POST(payload);
@@ -344,9 +156,7 @@ void runNetworkRequests(void *)
             finishAttendanceRequest(attendanceRequest(), result.status, &responseBody);
             Serial.printf("Attendance HTTP %d in %lu ms: %s\n",
                           result.status, millis() - startedAt, responseBody.c_str());
-            if (result.status < 0) {
-                Serial.println(HTTPClient::errorToString(result.status));
-            }
+            if (result.status < 0) Serial.println(HTTPClient::errorToString(result.status));
         }
         xQueueSend(networkResults, &result, portMAX_DELAY);
     }
@@ -358,9 +168,7 @@ void startNetworkRequests()
     networkRequests = xQueueCreate(2, sizeof(NetworkRequest));
     networkResults = xQueueCreate(2, sizeof(NetworkResult));
     if (networkRequests && networkResults &&
-        xTaskCreate(runNetworkRequests, "rfid-network", 8192, nullptr, 1, nullptr) == pdPASS) {
-        return;
-    }
+        xTaskCreate(runNetworkRequests, "rfid-network", 8192, nullptr, 1, nullptr) == pdPASS) return;
     if (networkRequests) vQueueDelete(networkRequests);
     if (networkResults) vQueueDelete(networkResults);
     networkRequests = nullptr;
@@ -394,24 +202,22 @@ void showAttendanceResult(const NetworkResult &result)
     const bool granted = status == HTTP_CODE_OK;
     if (granted) openDoor();
     if (strcmp(result.reader, "ENTRY") != 0) {
-        if (granted) {
-            showExitThankYou();
-        }
+        if (granted) showExitThankYou();
         else showScanMessage("ACCESS DENIED", true);
         return;
     }
     updateGymDisplay(result.gymDisplay);
     if (strcmp(result.reason, "account_deactivated") == 0) {
         showEntryDenial(result.reason, result.expiry);
-    } else if (!closedGymDisplay.isEmpty()) {
-        showIdleDisplay();
-        showEntryFeedback(!granted);
+    } else if (gymIsClosed()) {
+        showClosedGymFeedback(!granted);
     } else if (granted) {
         showWelcome(result.welcomeName, result.daysLeft);
     } else if (!showEntryDenial(result.reason, result.expiry)) {
         showScanMessage("ACCESS DENIED", true);
     }
 }
+
 
 void checkNetwork()
 {
@@ -481,7 +287,6 @@ void printCard(Reader &reader)
         return;
     }
 
-    // Energize one reader at a time so their RF fields do not overlap.
     device.PCD_AntennaOn();
     delay(10);
     setCardResponseTimeout(device, cardProbeTimerTicks);
@@ -520,7 +325,7 @@ void printCard(Reader &reader)
         sendAttendance(reader.label, uid);
     }
 }
-} // namespace
+}
 
 void setup()
 {
@@ -568,12 +373,8 @@ void setup()
 
 void loop()
 {
-    if (showingMessage && !scanPending && millis() - messageStartedAt >= messageDuration) {
-        showIdleDisplay();
-    }
-    if (!showingMessage && displayReady && currentClockText() != lastIdleClockText) {
-        showIdleDisplay();
-    }
+    updateDisplayMessageTimeout(scanPending);
+    updateDisplayClock();
 
     while (Serial.available()) {
         const int command = Serial.read();

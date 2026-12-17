@@ -9,7 +9,6 @@
 namespace {
 constexpr unsigned long connectTimeoutMs = 18000;
 constexpr unsigned long frameTimeoutMs = 3000;
-// Let scans reuse the connection refreshed by the 15-second health poll.
 constexpr unsigned long attendanceReuseWindowMs = 25000;
 constexpr size_t maxFrameLength = 2 * (32 + 64 + maxAttendanceEndpointLength) + 2;
 

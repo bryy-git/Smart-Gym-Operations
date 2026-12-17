@@ -94,9 +94,7 @@ class RfidAttendanceController extends Controller
             // transactions. Avoid wrapping the whole RFID decision in a
             // second transaction, which can hold locks and trigger retries.
             $response = (function () use ($scan, $attendanceService, $enrollments, $gymDisplay): JsonResponse {
-                // The attendance service owns the member row lock for check-in
-                // and check-out. Avoid holding a redundant lock here while
-                // doing the rest of the RFID decision flow.
+                
                 $member = Member::query()->where('rfid_uid', $scan['uid'])->first();
                 $teamAccount = User::query()->where('rfid_uid', $scan['uid'])->first();
                 if ($member === null && $teamAccount === null && $enrollments->capture($scan['uid'])) {

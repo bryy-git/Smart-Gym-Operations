@@ -2288,10 +2288,18 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
     display: grid;
     grid-template-columns: .55rem minmax(0, 1fr) auto;
     align-items: start;
+    min-width: 0;
     gap: .8rem;
     border-top: 1px solid var(--admin-border);
     padding: .85rem 0;
 }
+.operations-dashboard .admin-overview-activity,
+.operations-dashboard .admin-activities-panel,
+.operations-dashboard .admin-activity-list {
+    min-width: 0;
+    max-width: 100%;
+}
+.operations-dashboard .admin-overview-activity { overflow: hidden; }
 .operations-dashboard .admin-activity-marker {
     width: .48rem;
     height: .48rem;
@@ -2299,11 +2307,27 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
     border-radius: 50%;
     background: var(--admin-blue);
 }
-.operations-dashboard .admin-activity-content { min-width: 0; }
-.operations-dashboard .admin-activity-content p { margin: 0 0 .2rem; color: var(--admin-text); font-size: .84rem; }
+.operations-dashboard .admin-activity-content {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+.operations-dashboard .admin-activity-content p {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    margin: 0 0 .2rem;
+    color: var(--admin-text);
+    font-size: .84rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
 .operations-dashboard .admin-activity-content > span,
 .operations-dashboard .admin-activity-list time { color: var(--admin-muted); font-size: .72rem; }
-.operations-dashboard .admin-activity-list time { white-space: nowrap; }
+.operations-dashboard .admin-activity-list time { max-width: 100%; white-space: nowrap; }
 .operations-dashboard .admin-chart-panel,
 .operations-dashboard .admin-surface,
 .operations-dashboard .admin-revenue-summary { margin-top: 0; }
