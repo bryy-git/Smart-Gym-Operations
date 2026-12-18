@@ -76,9 +76,18 @@ class PaymentManagementTest extends BaseTestCase
             $table->foreign('plan_id')->references('plan_id')->on('membership_plans');
         });
 
+        Schema::create('walk_in_visitors', function (Blueprint $table): void {
+            $table->bigIncrements('walk_in_id');
+            $table->string('first_name', 100);
+            $table->string('last_name', 100);
+            $table->string('address', 500);
+            $table->timestamps();
+        });
+
         Schema::create('payments', function (Blueprint $table): void {
             $table->bigIncrements('payment_id');
-            $table->unsignedBigInteger('membership_id');
+            $table->unsignedBigInteger('membership_id')->nullable();
+            $table->unsignedBigInteger('walk_in_id')->nullable();
             $table->decimal('amount', 10, 2);
             $table->string('payment_method', 20);
             $table->string('reference_number', 150)->nullable();
@@ -87,6 +96,7 @@ class PaymentManagementTest extends BaseTestCase
             $table->text('notes')->nullable();
             $table->timestamp('created_at')->useCurrent();
             $table->foreign('membership_id')->references('membership_id')->on('memberships');
+            $table->foreign('walk_in_id')->references('walk_in_id')->on('walk_in_visitors');
             $table->foreign('received_by')->references('user_id')->on('users');
         });
     }

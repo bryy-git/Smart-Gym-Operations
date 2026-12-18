@@ -144,6 +144,11 @@ class AttendanceController extends Controller
         Request $request,
         AttendanceService $attendanceService,
     ): RedirectResponse {
+        // Keep accepting the original member-only staff check-in form/API payload.
+        if (! $request->exists('visitor_type') && $request->filled('member_id')) {
+            $request->merge(['visitor_type' => 'member']);
+        }
+
         $validated = $request->validate([
             'visitor_type' => ['required', Rule::in(['member', 'walk_in'])],
             'member_id' => ['nullable', 'required_if:visitor_type,member', 'integer', Rule::exists('members', 'member_id')],

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\DeliverNotificationEmail;
+use App\Mail\SignupVerificationCode;
 use App\Models\Member;
 use App\Models\OnlineApplication;
 use App\Models\User;
@@ -11,6 +12,7 @@ use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
@@ -67,6 +69,7 @@ class AuthenticationTest extends TestCase
             $table->string('email', 190);
             $table->string('phone', 30);
             $table->date('date_of_birth')->nullable();
+            $table->string('email_verification_status', 20)->nullable();
             $table->string('application_status', 20);
             $table->dateTime('submitted_at');
             $table->foreignId('reviewed_by')->nullable()->constrained('users', 'user_id');
@@ -135,7 +138,7 @@ class AuthenticationTest extends TestCase
             ->assertSee('data-loading-label="Signing in..."', false)
             ->assertSee('Don’t have an account?')
             ->assertSee('href="'.route('applications.create').'">Sign up</a>', false)
-            ->assertDontSee('Forgot your password?');
+            ->assertSee('Forgot your password?');
 
         $this->from('/login')->post('/login', [
             'email' => 'missing@example.test',
@@ -150,7 +153,7 @@ class AuthenticationTest extends TestCase
             ->assertSee('id="email-error"', false)
             ->assertSee('missing@example.test');
 
-        $this->get('/forgot-password')->assertNotFound();
+        $this->get('/forgot-password')->assertOk()->assertSee('Request a password reset link');
 
         $this->get(route('password.reset'))
             ->assertOk()
@@ -269,42 +272,11 @@ class AuthenticationTest extends TestCase
         $this->assertNotSame($sessionId, $this->app['session']->getId());
     }
 
-    public function test_staff_assisted_password_reset_is_private_and_single_use(): void
+    public function test_staff_cannot_issue_password_reset_codes(): void
     {
-        Notification::fake();
-        $user = $this->makeUser('Member', 'member@example.test');
         $staff = $this->makeUser('Staff', 'staff@example.test');
-        $member = Member::create([
-            'user_id' => $user->getKey(), 'first_name' => 'Test', 'last_name' => 'Member',
-            'phone' => '555-0188', 'member_status' => 'Active',
-        ]);
-        $issue = route('staff.members.password-reset.issue', $member);
-        $form = route('staff.members.password-reset', $member);
-
-        $this->post('/forgot-password', ['email' => $user->email])->assertNotFound();
-        $this->post($issue, ['identity_confirmed' => '1'])->assertRedirect(route('login'));
-        $this->actingAs($user)->post($issue, ['identity_confirmed' => '1'])->assertForbidden();
-        $this->actingAs($staff)->get($form)->assertOk()->assertSee('Issue reset code');
-        $this->from($form)->post($issue)->assertSessionHasErrors('identity_confirmed');
-
-        $this->post($issue, ['identity_confirmed' => '1'])->assertRedirect($form);
-        $token = session('member_reset_code.'.$member->getKey());
-        $this->assertIsString($token);
-        $this->get($form)->assertOk()->assertSee($token);
-        $this->get($form)->assertOk()->assertDontSee($token);
-        $this->post('/logout');
-
-        $request = [
-            'email' => $user->email,
-            'token' => $token,
-            'password' => 'Newpass2',
-            'password_confirmation' => 'Newpass2',
-        ];
-        $this->put('/password/reset', $request)->assertRedirect(route('login'));
-        $this->assertTrue(Hash::check($request['password'], $user->fresh()->password));
-        $this->from('/password/reset')->put('/password/reset', $request)->assertSessionHasErrors('token');
-        $this->assertNull(session()->getOldInput('token'));
-        Notification::assertNothingSent();
+        $this->actingAs($staff)->get('/staff/members/1/password-reset')->assertNotFound();
+        $this->actingAs($staff)->post('/staff/members/1/password-reset/issue')->assertNotFound();
     }
 
     public function test_reset_code_expires_after_the_configured_window(): void
@@ -333,7 +305,7 @@ class AuthenticationTest extends TestCase
         $this->assertDatabaseCount('online_applications', 0);
     }
 
-    public function test_signup_with_an_existing_sign_in_email_shows_an_error_before_saving(): void
+    public function test_application_submission_requires_verified_email_even_for_existing_sign_in_email(): void
     {
         $this->makeUser('Member', 'existing@example.test');
         $this->from('/create-account')->post('/create-account', [
@@ -341,7 +313,7 @@ class AuthenticationTest extends TestCase
             'phone' => '555-0150', 'password' => 'Gympass1', 'password_confirmation' => 'Gympass1',
         ])->assertRedirect('/create-account');
 
-        $this->get('/create-account')->assertOk()->assertSee('This email is already in use.');
+        $this->get('/create-account')->assertOk()->assertSee('Verify your email before submitting an application.');
         $this->assertDatabaseCount('online_applications', 0);
     }
 
@@ -352,7 +324,7 @@ class AuthenticationTest extends TestCase
         $staff = $this->makeUser('Staff', 'staff@example.test');
         $admin = $this->makeUser('Admin', 'admin@example.test');
         $this->makeUser('Admin', 'disabled-admin@example.test', 'Disabled');
-        $this->get('/create-account')->assertOk()->assertSee('Submit application')
+        $this->get('/create-account')->assertOk()->assertSee('Send verification code')
             ->assertDontSee('Check Application Status');
         $this->get('/application-status')->assertNotFound();
         $this->post('/application-status')->assertNotFound();
@@ -427,6 +399,20 @@ class AuthenticationTest extends TestCase
 
     private function submitApplication(): void
     {
+        Mail::fake();
+        $this->post('/create-account/verification-code', ['email' => 'applicant@example.test'])
+            ->assertRedirect(route('applications.create'));
+
+        $code = null;
+        Mail::assertSent(SignupVerificationCode::class, function (SignupVerificationCode $mail) use (&$code): bool {
+            $code = $mail->code;
+
+            return true;
+        });
+        $this->post('/create-account/verify-email', [
+            'email' => 'applicant@example.test', 'verification_code' => $code,
+        ])->assertRedirect(route('applications.create'));
+
         $this->post('/create-account', [
             'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'applicant@example.test',
             'phone' => '555-0150', 'password' => 'Gympass1',
