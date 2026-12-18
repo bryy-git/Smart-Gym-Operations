@@ -72,14 +72,21 @@
             <div class="success-message" role="status">{{ session('success') }}</div>
         @endif
         @if ($errors->any())
-            <div class="error validation-summary" id="validation-summary" role="alert" aria-labelledby="validation-summary-heading" tabindex="-1">
-                <strong id="validation-summary-heading">Please correct the following:</strong>
-                <ul>
+            @php($pendingApprovalMessage = 'Your member application is still pending approval. You can sign in after gym staff approve it.')
+            @if (request()->routeIs('login') && $errors->first('email') === $pendingApprovalMessage)
+                <dialog class="pending-approval-dialog" id="pending-approval-dialog" aria-labelledby="pending-approval-title" aria-describedby="pending-approval-message">
+                    <div class="pending-approval-dialog__icon" aria-hidden="true">✓</div>
+                    <h2 id="pending-approval-title">Application pending</h2>
+                    <p id="pending-approval-message">{{ $pendingApprovalMessage }}</p>
+                    <button type="button" class="button" data-pending-approval-close>Got it</button>
+                </dialog>
+            @else
+                <div class="error validation-summary" id="validation-summary" role="alert" tabindex="-1">
                     @foreach ($errors->all() as $error)
-                        <li>{{ $error }}</li>
+                        <p>{{ $error }}</p>
                     @endforeach
-                </ul>
-            </div>
+                </div>
+            @endif
         @endif
         @yield('content')
     </div>

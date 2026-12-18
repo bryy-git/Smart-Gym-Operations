@@ -309,6 +309,14 @@ const initializeFormFeedback = () => {
     document.getElementById('validation-summary')?.focus();
 };
 
+const initializePendingApprovalDialog = () => {
+    const dialog = document.getElementById('pending-approval-dialog');
+    if (!dialog || dialog.open) return;
+
+    dialog.showModal();
+    dialog.querySelector('[data-pending-approval-close]')?.addEventListener('click', () => dialog.close(), { once: true });
+};
+
 const initializeNotificationMenu = (signal) => {
     const menu = document.querySelector('[data-notification-menu]');
     if (!menu) return;
@@ -503,6 +511,7 @@ const initializeApplication = () => {
     initializePaymentPdfDialog();
     initializeChartDataDialogs(pageController.signal);
     initializeFormFeedback();
+    initializePendingApprovalDialog();
     initializeNotificationMenu(pageController.signal);
     initializeTeamAccessDialogs(pageController.signal);
     initializeThemeToggle();

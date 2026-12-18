@@ -28,13 +28,10 @@
         <div class="error" role="alert"><strong>Error:</strong> {{ session('error') }}</div>
     @endif
     @if ($errors->any())
-        <div class="error validation-summary" id="validation-summary" role="alert" aria-labelledby="validation-summary-heading" tabindex="-1">
-            <strong id="validation-summary-heading">Please correct the following:</strong>
-            <ul>
-                @foreach ($errors->all() as $error)
-                    <li>{{ $error }}</li>
-                @endforeach
-            </ul>
+        <div class="error validation-summary" id="validation-summary" role="alert" tabindex="-1">
+            @foreach ($errors->all() as $error)
+                <p>{{ $error }}</p>
+            @endforeach
         </div>
     @endif
     @yield('content')

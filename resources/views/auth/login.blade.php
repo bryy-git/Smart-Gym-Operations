@@ -22,7 +22,9 @@
                     <label for="email">Email</label>
                     <input id="email" name="email" type="email" value="{{ old('email') }}" required maxlength="190" autocomplete="username" @if ($errors->has('email')) aria-invalid="true" aria-describedby="email-error" @endif>
                     @error('email')
-                        <p class="field-error" id="email-error">{{ $message }}</p>
+                        @if ($message !== 'Your member application is still pending approval. You can sign in after gym staff approve it.')
+                            <p class="field-error" id="email-error">{{ $message }}</p>
+                        @endif
                     @enderror
                 </div>
                 <div class="field">

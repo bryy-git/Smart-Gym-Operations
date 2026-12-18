@@ -1188,6 +1188,24 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
 .auth-page .auth-login-card { width: min(100%, 68rem); }
 .auth-page .validation-summary { border-color: rgb(248 113 113 / 38%); background: rgb(127 29 29 / 22%); color: #fecaca; }
 .auth-page .validation-summary li { color: #fecaca; }
+.pending-approval-dialog {
+    width: min(100% - 2rem, 27rem);
+    border: 1px solid rgb(56 189 248 / 45%);
+    border-radius: 1.25rem;
+    padding: 1.5rem;
+    background: #1e1e24;
+    color: #f5f5f7;
+    text-align: center;
+    box-shadow: 0 28px 90px rgb(0 0 0 / 55%);
+}
+.pending-approval-dialog[open] { animation: pending-dialog-enter .28s cubic-bezier(.2, .7, .2, 1) both; }
+.pending-approval-dialog::backdrop { background: rgb(0 0 0 / 72%); backdrop-filter: blur(5px); animation: pending-backdrop-enter .2s ease-out both; }
+.pending-approval-dialog__icon { display:grid; width:2.8rem; height:2.8rem; place-items:center; margin:0 auto .9rem; border-radius:50%; background:rgb(56 189 248 / 14%); color:#7dd3fc; font-size:1.35rem; }
+.pending-approval-dialog h2 { margin:0 0 .5rem; font-size:1.2rem; }
+.pending-approval-dialog p { margin:0; color:#c7c7ce; line-height:1.6; }
+.pending-approval-dialog .button { margin-top:1.2rem; min-width:7rem; }
+@keyframes pending-dialog-enter { from { opacity:0; transform:translateY(14px) scale(.96); } to { opacity:1; transform:translateY(0) scale(1); } }
+@keyframes pending-backdrop-enter { from { opacity:0; } to { opacity:1; } }
 .auth-login-layout {
     display: grid;
     grid-template-columns: minmax(0, 1.05fr) minmax(21rem, .85fr);
