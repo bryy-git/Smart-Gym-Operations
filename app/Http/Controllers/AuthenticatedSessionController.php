@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Models\OnlineApplication;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -40,6 +42,24 @@ class AuthenticatedSessionController extends Controller
             'password' => $validated['password'],
             'account_status' => 'Active',
         ])) {
+            $email = mb_strtolower(trim($validated['email']));
+            $accountExists = User::query()->whereRaw('LOWER(email) = ?', [$email])->exists();
+
+            if (! $accountExists) {
+                $application = OnlineApplication::query()
+                    ->awaitingReview()
+                    ->where('email_verification_status', 'Verified')
+                    ->whereNotNull('password_hash')
+                    ->whereRaw('LOWER(email) = ?', [$email])
+                    ->first();
+
+                if ($application !== null && Hash::check($validated['password'], $application->password_hash)) {
+                    throw ValidationException::withMessages([
+                        'email' => 'Your member application is still pending approval. You can sign in after gym staff approve it.',
+                    ]);
+                }
+            }
+
             throw ValidationException::withMessages([
                 'email' => 'The provided credentials are invalid.',
             ]);

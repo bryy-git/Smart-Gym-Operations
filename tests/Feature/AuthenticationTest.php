@@ -183,6 +183,33 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_pending_member_application_shows_approval_message_only_with_matching_password(): void
+    {
+        OnlineApplication::create([
+            'first_name' => 'Test',
+            'last_name' => 'Applicant',
+            'email' => 'pending@example.test',
+            'phone' => '555-0150',
+            'email_verification_status' => 'Verified',
+            'application_status' => 'Pending',
+            'submitted_at' => now(),
+            'expires_at' => now()->addDays(30),
+            'password_hash' => Hash::make('Gympass1'),
+        ]);
+
+        $this->from('/login')->post('/login', [
+            'email' => 'PENDING@example.test', 'password' => 'Gympass1',
+        ])->assertRedirect('/login')->assertSessionHasErrors([
+            'email' => 'Your member application is still pending approval. You can sign in after gym staff approve it.',
+        ]);
+        $this->assertGuest();
+
+        $this->from('/login')->post('/login', [
+            'email' => 'pending@example.test', 'password' => 'wrong-password',
+        ])->assertSessionHasErrors(['email' => 'The provided credentials are invalid.']);
+        $this->assertGuest();
+    }
+
     public function test_login_is_rate_limited(): void
     {
         RateLimiter::clear('127.0.0.1');
