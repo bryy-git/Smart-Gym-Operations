@@ -7,11 +7,11 @@ use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
-class SignupVerificationCode extends Mailable
+class SignupVerificationLink extends Mailable
 {
     use Queueable;
 
-    public function __construct(public readonly string $code) {}
+    public function __construct(public readonly string $verificationUrl) {}
 
     public function envelope(): Envelope
     {
@@ -20,6 +20,6 @@ class SignupVerificationCode extends Mailable
 
     public function content(): Content
     {
-        return new Content(view: 'emails.signup-verification-code', with: ['code' => $this->code]);
+        return new Content(view: 'emails.signup-verification-link', with: ['verificationUrl' => $this->verificationUrl]);
     }
 }

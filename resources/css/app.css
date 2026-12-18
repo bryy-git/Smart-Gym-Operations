@@ -1423,8 +1423,41 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
 
 .application-form .field { margin-bottom: 1rem; }
 .application-form fieldset > .field:last-child { margin-bottom: 0; }
-.application-form label { font-size: .875rem; }
+.application-form label { color: #f5f5f7; font-size: .875rem; }
 .application-form label span { color: #b6b7bc; font-weight: 400; }
+
+/* Keep the signup verification step readable inside the dark account page. */
+.application-form > .card {
+    border-color: #39393f;
+    background: #222228;
+    color: #f5f5f7;
+    box-shadow: 0 1rem 2.5rem rgb(0 0 0 / 22%);
+}
+
+.application-form > .card p { color: #c4c4cb; line-height: 1.65; }
+.application-form > .card strong { color: #f5f5f7; }
+.application-form > .card .field { margin-top: 1.25rem; }
+.application-form > .card > form:first-of-type button[type="submit"] { margin-top: .25rem; }
+.application-form > .card .auth-help {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .65rem;
+    margin: .4rem 0 0;
+}
+.application-form > .card .button.secondary,
+.application-form > .card button.secondary:not(.btn) {
+    border-color: #55555e;
+    background: #303037;
+    color: #f5f5f7;
+    box-shadow: none;
+    backdrop-filter: none;
+}
+.application-form > .card .button.secondary:hover,
+.application-form > .card button.secondary:not(.btn):hover {
+    border-color: #777780;
+    background: #3a3a42;
+    color: #fff;
+}
 
 .application-form input {
     min-width: 0;

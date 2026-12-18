@@ -6,7 +6,7 @@
     <section class="application-form" aria-labelledby="application-title">
         <header class="application-form-intro">
             <h1 id="application-title">Create Account</h1>
-            <p>Enter your details and verify your email to submit a member application. You can sign in after gym staff approve it.</p>
+            <p>Enter your details and verify your email using the link we send. You can sign in after gym staff approve your application.</p>
         </header>
 
         @if (! $pendingEmail)
@@ -58,27 +58,17 @@
                     </fieldset>
                 </div>
                 <footer class="application-form-actions">
-                    <button type="submit" data-loading-label="Sending code...">Continue to email verification</button>
+                    <button type="submit" data-loading-label="Sending link...">Send verification link</button>
                 </footer>
             </form>
         @else
             <div class="card">
-                <p>We sent a six-digit verification code to <strong>{{ $pendingEmail }}</strong>. Enter it below to submit your application. It expires in 10 minutes.</p>
-                <form method="post" action="{{ route('applications.verification.confirm') }}" class="js-loading-form">
-                    @csrf
-                    <input type="hidden" name="email" value="{{ $pendingEmail }}">
-                    <div class="field">
-                        <label for="verification_code">Verification code</label>
-                        <input id="verification_code" name="verification_code" type="text" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" required autocomplete="one-time-code" @if ($errors->has('verification_code')) aria-invalid="true" aria-describedby="verification-code-error" @endif>
-                        @error('verification_code')<p id="verification-code-error" class="field-error">{{ $message }}</p>@enderror
-                    </div>
-                    <button type="submit" data-loading-label="Verifying and submitting...">Verify email and submit application</button>
-                </form>
+                <p>If this email can be used, a verification link was sent to <strong>{{ $pendingEmail }}</strong>. The link expires in 10 minutes. Open it and confirm to submit your application.</p>
                 <form method="post" action="{{ route('applications.verification.send') }}" class="auth-help">
                     @csrf
                     <input type="hidden" name="email" value="{{ $pendingEmail }}">
                     <input type="hidden" name="resend" value="1">
-                    <button type="submit" class="button secondary">Send a new code</button>
+                    <button type="submit" class="button secondary">Send a new link</button>
                     <a class="button secondary" href="{{ route('applications.create', ['restart' => 1]) }}">Edit application details</a>
                 </form>
             </div>

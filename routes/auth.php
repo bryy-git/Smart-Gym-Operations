@@ -25,10 +25,12 @@ Route::put('/password/reset', [PasswordResetController::class, 'update'])
 
 Route::middleware('guest')->controller(OnlineApplicationController::class)->group(function (): void {
     Route::get('/create-account', 'create')->name('applications.create');
-    Route::post('/create-account/verification-code', 'sendVerificationCode')
+    Route::post('/create-account/verification-link', 'sendVerificationLink')
         ->middleware('throttle:3,1,signup-verification-email')->name('applications.verification.send');
-    Route::post('/create-account/verify-email', 'verifyEmail')
-        ->middleware('throttle:6,1,signup-verification-check')->name('applications.verification.confirm');
+    Route::get('/create-account/verify-email', 'showEmailVerification')
+        ->name('applications.verification.confirm');
+    Route::post('/create-account/verify-email/submit', 'verifyEmail')
+        ->middleware('throttle:6,1,signup-verification-check')->name('applications.verification.submit');
 });
 
 Route::middleware(['auth', 'active.account'])->group(function (): void {

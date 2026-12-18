@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Jobs\DeliverNotificationEmail;
-use App\Mail\SignupVerificationCode;
+use App\Mail\SignupVerificationLink;
 use App\Models\Member;
 use App\Models\OnlineApplication;
 use App\Models\User;
@@ -296,7 +296,7 @@ class AuthenticationTest extends TestCase
     public function test_signup_rejects_short_passwords_and_requires_a_letter_and_a_number(): void
     {
         foreach (['Short12', 'OnlyLetters', '12345678'] as $password) {
-            $this->postJson('/create-account', [
+            $this->postJson('/create-account/verification-link', [
                 'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'applicant@example.test',
                 'phone' => '555-0150', 'password' => $password, 'password_confirmation' => $password,
             ])->assertUnprocessable()->assertJsonValidationErrors('password');
@@ -305,16 +305,18 @@ class AuthenticationTest extends TestCase
         $this->assertDatabaseCount('online_applications', 0);
     }
 
-    public function test_application_submission_requires_verified_email_even_for_existing_sign_in_email(): void
+    public function test_existing_sign_in_email_does_not_receive_a_signup_verification_link(): void
     {
+        Mail::fake();
         $this->makeUser('Member', 'existing@example.test');
-        $this->from('/create-account')->post('/create-account', [
+        $this->from('/create-account')->post('/create-account/verification-link', [
             'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'Existing@example.test',
             'phone' => '555-0150', 'password' => 'Gympass1', 'password_confirmation' => 'Gympass1',
         ])->assertRedirect('/create-account');
 
-        $this->get('/create-account')->assertOk()->assertSee('Verify your email before submitting an application.');
+        $this->get('/create-account')->assertOk()->assertSee('If this email can be used, a verification link was sent');
         $this->assertDatabaseCount('online_applications', 0);
+        Mail::assertNothingSent();
     }
 
     public function test_online_application_creates_member_only_after_staff_approval_without_email(): void
@@ -324,7 +326,7 @@ class AuthenticationTest extends TestCase
         $staff = $this->makeUser('Staff', 'staff@example.test');
         $admin = $this->makeUser('Admin', 'admin@example.test');
         $this->makeUser('Admin', 'disabled-admin@example.test', 'Disabled');
-        $this->get('/create-account')->assertOk()->assertSee('Send verification code')
+        $this->get('/create-account')->assertOk()->assertSee('Send verification link')
             ->assertDontSee('Check Application Status');
         $this->get('/application-status')->assertNotFound();
         $this->post('/application-status')->assertNotFound();
@@ -397,27 +399,97 @@ class AuthenticationTest extends TestCase
         $this->assertDatabaseCount('members', 0);
     }
 
-    private function submitApplication(): void
+    public function test_signup_verification_link_expires_after_ten_minutes(): void
     {
-        Mail::fake();
-        $this->post('/create-account/verification-code', ['email' => 'applicant@example.test'])
-            ->assertRedirect(route('applications.create'));
+        $url = $this->requestSignupVerificationLink();
+        $this->travel(11)->minutes();
+        [$path, $query] = $this->verificationLinkRequest($url);
 
-        $code = null;
-        Mail::assertSent(SignupVerificationCode::class, function (SignupVerificationCode $mail) use (&$code): bool {
-            $code = $mail->code;
+        $this->get($path.'?'.http_build_query($query))
+            ->assertRedirect(route('applications.create'))
+            ->assertSessionHasErrors('email');
+        $this->assertDatabaseCount('online_applications', 0);
+    }
+
+    public function test_signup_verification_link_can_only_submit_once(): void
+    {
+        $url = $this->submitApplication();
+        [$path, $query] = $this->verificationLinkRequest($url);
+
+        $this->get($path.'?'.http_build_query($query))
+            ->assertRedirect(route('applications.create'));
+        $this->assertDatabaseCount('online_applications', 1);
+    }
+
+    public function test_resending_signup_verification_link_invalidates_the_previous_link(): void
+    {
+        $oldUrl = $this->requestSignupVerificationLink();
+        [, $oldQuery] = $this->verificationLinkRequest($oldUrl);
+        $this->post(route('applications.verification.send'), [
+            'email' => 'applicant@example.test', 'resend' => '1',
+        ])->assertRedirect(route('applications.create'));
+
+        $newUrl = null;
+        Mail::assertSent(SignupVerificationLink::class, function (SignupVerificationLink $mail) use (&$newUrl, $oldUrl): bool {
+            if ($mail->verificationUrl === $oldUrl) {
+                return false;
+            }
+
+            $newUrl = $mail->verificationUrl;
 
             return true;
         });
-        $this->post('/create-account/verify-email', [
-            'email' => 'applicant@example.test', 'verification_code' => $code,
-        ])->assertRedirect(route('applications.create'));
+        $this->assertIsString($newUrl);
+        [$oldPath] = $this->verificationLinkRequest($oldUrl);
+        [$newPath, $newQuery] = $this->verificationLinkRequest($newUrl);
+        $this->get($oldPath.'?'.http_build_query($oldQuery))
+            ->assertRedirect(route('applications.create'));
+        $this->get($newPath.'?'.http_build_query($newQuery))->assertOk();
+    }
 
-        $this->post('/create-account', [
+    private function submitApplication(): string
+    {
+        $applicationCount = OnlineApplication::query()->count();
+        $url = $this->requestSignupVerificationLink();
+        [$path, $query] = $this->verificationLinkRequest($url);
+
+        // The link must work if opened outside the browser session that started signup.
+        $this->app['session']->forget(['signup_pending_email', 'signup_pending_application']);
+        $this->get($path.'?'.http_build_query($query))->assertOk()->assertSee('Verify email and submit application');
+        $this->assertDatabaseCount('online_applications', $applicationCount);
+        $this->post(route('applications.verification.submit'), $query)->assertRedirect(route('login'));
+
+        return $url;
+    }
+
+    private function requestSignupVerificationLink(): string
+    {
+        Mail::fake();
+        $this->post('/create-account/verification-link', [
             'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'applicant@example.test',
-            'phone' => '555-0150', 'password' => 'Gympass1',
-            'password_confirmation' => 'Gympass1',
-        ])->assertRedirect(route('login'));
+            'phone' => '555-0150', 'password' => 'Gympass1', 'password_confirmation' => 'Gympass1',
+        ])
+            ->assertRedirect(route('applications.create'));
+
+        $url = null;
+        Mail::assertSent(SignupVerificationLink::class, function (SignupVerificationLink $mail) use (&$url): bool {
+            $url = $mail->verificationUrl;
+
+            return true;
+        });
+
+        $this->assertIsString($url);
+
+        return $url;
+    }
+
+    private function verificationLinkRequest(string $url): array
+    {
+        $path = parse_url($url, PHP_URL_PATH);
+        $query = [];
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return [$path, $query];
     }
 
     private function makeUser(string $role, string $email, string $status = 'Active'): User
