@@ -31,6 +31,7 @@
                     @error('password')
                         <p class="field-error" id="password-error">{{ $message }}</p>
                     @enderror
+                    <p class="auth-help auth-forgot-password"><a href="{{ route('password.request') }}">Forgot your password?</a></p>
                 </div>
                 <button type="submit" data-loading-label="Signing in...">Log in</button>
                 <p class="auth-help">Don’t have an account? <a href="{{ route('applications.create') }}">Sign up</a></p>

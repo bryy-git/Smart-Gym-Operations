@@ -11,8 +11,8 @@
 </div>
 <section class="card">
     <dl>
-        <dt>Member</dt><dd>{{ $payment->membership->member->first_name }} {{ $payment->membership->member->last_name }} &#8212; {{ $payment->membership->member->user->email }}</dd>
-        <dt>Membership</dt><dd><a href="{{ route($routePrefix.'memberships.show', $payment->membership) }}">{{ $payment->membership->plan_name_snapshot }}</a></dd>
+        <dt>{{ $payment->membership ? 'Member' : 'Walk-in visitor' }}</dt><dd>@if ($payment->membership){{ $payment->membership->member->first_name }} {{ $payment->membership->member->last_name }} &#8212; {{ $payment->membership->member->user->email }}@else{{ $payment->walkIn->first_name }} {{ $payment->walkIn->last_name }} &#8212; {{ $payment->walkIn->address }}@endif</dd>
+        <dt>{{ $payment->membership ? 'Membership' : 'Visit type' }}</dt><dd>{{ $payment->membership?->plan_name_snapshot ?? 'One-day walk-in pass' }}</dd>
         <dt>Amount</dt><dd>{{ number_format((float) $payment->amount, 2) }}</dd>
         <dt>Payment Method</dt><dd>{{ $payment->payment_method }}</dd>
         <dt>Reference Number</dt><dd>{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</dd>

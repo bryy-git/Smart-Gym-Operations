@@ -6,6 +6,8 @@ use App\Models\ActivityLog;
 use App\Models\Attendance;
 use App\Models\Member;
 use App\Models\SystemSetting;
+use App\Models\WalkInVisitor;
+use App\Models\Payment;
 use App\Services\AttendanceService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -40,7 +42,7 @@ class AttendanceController extends Controller
         }
 
         $attendances = Attendance::query()
-            ->with(['member.user'])
+            ->with(['member.user', 'walkIn'])
             ->when(
                 ! empty($validated['search']),
                 function (Builder $query) use ($validated): void {
@@ -109,6 +111,9 @@ class AttendanceController extends Controller
             'occupancy' => $occupancy,
             'maximumCapacity' => $maximumCapacity,
             'revision' => $revision,
+            'memberSessionCount' => Attendance::whereNotNull('member_id')->count(),
+            'walkInSessionCount' => Attendance::whereNotNull('walk_in_id')->count(),
+            'totalSessionCount' => Attendance::count(),
         ]);
     }
 
@@ -130,6 +135,7 @@ class AttendanceController extends Controller
 
         return view('attendance.staff-check-in', [
             'members' => $members,
+            'walkInFee' => SystemSetting::query()->where('setting_key', 'walk_in_fee')->value('setting_value') ?? '200.00',
             'routePrefix' => $this->routePrefix(request()),
         ]);
     }
@@ -139,21 +145,30 @@ class AttendanceController extends Controller
         AttendanceService $attendanceService,
     ): RedirectResponse {
         $validated = $request->validate([
-            'member_id' => ['required', 'integer', Rule::exists('members', 'member_id')],
+            'visitor_type' => ['required', Rule::in(['member', 'walk_in'])],
+            'member_id' => ['nullable', 'required_if:visitor_type,member', 'integer', Rule::exists('members', 'member_id')],
+            'first_name' => ['required_if:visitor_type,walk_in', 'nullable', 'string', 'max:100'],
+            'last_name' => ['required_if:visitor_type,walk_in', 'nullable', 'string', 'max:100'],
+            'address' => ['required_if:visitor_type,walk_in', 'nullable', 'string', 'max:500'],
+            'amount' => ['required_if:visitor_type,walk_in', 'nullable', 'numeric', 'gt:0', 'max:99999999.99'],
+            'payment_method' => ['required_if:visitor_type,walk_in', 'nullable', Rule::in(['Cash', 'GCash', 'Card', 'Other'])],
         ]);
-        $member = Member::query()->findOrFail($validated['member_id']);
-        DB::transaction(function () use ($request, $member, $attendanceService): void {
+        DB::transaction(function () use ($request, $validated, $attendanceService): void {
+            if ($validated['visitor_type'] === 'walk_in') {
+                $visitor = WalkInVisitor::create(collect($validated)->only(['first_name', 'last_name', 'address'])->all());
+                $attendance = Attendance::create(['walk_in_id' => $visitor->walk_in_id, 'check_in_at' => now(), 'attendance_source' => 'Staff-assisted']);
+                Payment::create(['walk_in_id' => $visitor->walk_in_id, 'amount' => $validated['amount'], 'payment_method' => $validated['payment_method'], 'payment_date' => now(), 'received_by' => $request->user()->user_id, 'notes' => 'Walk-in day pass']);
+                ActivityLog::record($request, 'Walk-in checked in', 'Attendance', ActivityLog::details(['Visitor' => $validated['first_name'].' '.$validated['last_name'], 'Amount paid' => '₱'.number_format((float) $validated['amount'], 2)]), $attendance);
+                return;
+            }
+            $member = Member::query()->findOrFail($validated['member_id']);
             $attendance = $attendanceService->checkIn($member, 'Staff-assisted');
-            ActivityLog::record($request, 'Member checked in', 'Attendance', ActivityLog::details([
-                'Member' => trim($member->first_name.' '.$member->last_name),
-                'Checked in at' => ActivityLog::localTimestamp($attendance->check_in_at),
-                'Method' => $attendance->attendance_source,
-            ]), $attendance);
+            ActivityLog::record($request, 'Member checked in', 'Attendance', ActivityLog::details(['Member' => trim($member->first_name.' '.$member->last_name), 'Checked in at' => ActivityLog::localTimestamp($attendance->check_in_at), 'Method' => $attendance->attendance_source]), $attendance);
         });
 
         return redirect()
             ->route($this->routePrefix($request).'attendance.index')
-            ->with('success', 'Member checked in successfully.');
+            ->with('success', ($validated['visitor_type'] === 'walk_in' ? 'Walk-in checked in and payment recorded.' : 'Member checked in successfully.'));
     }
 
     public function staffCheckOut(
@@ -162,10 +177,12 @@ class AttendanceController extends Controller
         AttendanceService $attendanceService,
     ): RedirectResponse {
         DB::transaction(function () use ($request, $attendance, $attendanceService): void {
-            $checkedOut = $attendanceService->checkOut($attendance);
+            $checkedOut = $attendance->walk_in_id
+                ? tap($attendance, function (Attendance $record): void { $record->update(['check_out_at' => now()->greaterThan($record->check_in_at) ? now() : $record->check_in_at->copy()->addSecond()]); })
+                : $attendanceService->checkOut($attendance);
             $member = $checkedOut->member;
             ActivityLog::record($request, 'Member checked out', 'Attendance', ActivityLog::details([
-                'Member' => trim($member->first_name.' '.$member->last_name),
+                'Member' => $member ? trim($member->first_name.' '.$member->last_name) : trim($checkedOut->walkIn->first_name.' '.$checkedOut->walkIn->last_name),
                 'Checked out at' => ActivityLog::localTimestamp($checkedOut->check_out_at),
             ]), $checkedOut);
         });

@@ -27,13 +27,13 @@
                 @foreach ($attendances as $attendance)
                     @php
                         $member = $attendance->member;
-                        $name = trim($member->first_name.' '.$member->last_name);
+                        $visitor = $member ?? $attendance->walkIn;
+                        $name = trim($visitor->first_name.' '.$visitor->last_name);
                         $isOpen = $attendance->check_out_at === null;
                     @endphp
                     <tr role="row">
                         <th scope="row" role="rowheader" class="record-directory-identity">
-                            <a href="{{ route($routePrefix.'members.show', $member) }}">{{ $name }}</a>
-                            <span>{{ $member->user->email }}</span>
+                            @if ($member)<a href="{{ route($routePrefix.'members.show', $member) }}">{{ $name }}</a><span>{{ $member->user->email }}</span><small>Member</small>@else<strong>{{ $name }}</strong><span>{{ $attendance->walkIn->address }}</span><small>Walk-in</small>@endif
                         </th>
                         <td role="cell">
                             <span class="record-directory-mobile-label" aria-hidden="true">Check-in</span>

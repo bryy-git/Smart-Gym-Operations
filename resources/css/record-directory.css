@@ -52,6 +52,7 @@
 .payment-plan-summary p { color: var(--directory-muted); font-size: .875rem; }
 .record-directory .payment-plan-counts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .payment-plan-counts > div { min-width: 0; background: var(--directory-control); overflow-wrap: anywhere; }
+.payment-total-summary { margin-bottom: 1rem; }
 
 .record-directory-panel { min-width: 0; }
 .record-directory-toolbar { display: grid; gap: 1rem; padding: clamp(1rem, 2vw, 1.35rem); }
@@ -282,6 +283,15 @@
 .attendance-filters > div { min-width: 0; }
 .attendance-filters input[type="date"] { min-width: 9rem; }
 .attendance-directory .record-directory-table thead th:last-child { width: 17%; }
+.attendance-session-summary { margin-bottom: 1rem; }
+
+@media (max-width: 768px) {
+    .attendance-session-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 480px) {
+    .attendance-session-summary { grid-template-columns: minmax(0, 1fr); }
+}
 
 @media (max-width: 1100px) {
     :is(.operations-area, .member-record-directory) .record-directory-table thead {

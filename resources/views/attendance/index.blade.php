@@ -42,6 +42,12 @@
         @endif
     </section>
 
+    <dl class="record-directory-summary attendance-session-summary" aria-label="Attendance session totals">
+        <div><dt>Member sessions</dt><dd>{{ number_format($memberSessionCount) }}</dd></div>
+        <div><dt>Non-member / Walk-in sessions</dt><dd>{{ number_format($walkInSessionCount) }}</dd></div>
+        <div><dt>Total sessions</dt><dd>{{ number_format($totalSessionCount) }}</dd></div>
+    </dl>
+
     <section class="record-directory-panel" aria-labelledby="attendance-sessions-heading">
         <div class="record-directory-toolbar">
             <div class="record-directory-list-heading">

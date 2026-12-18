@@ -26,7 +26,6 @@
             <time datetime="{{ $attendance['asOf']->toDateString() }}">{{ $attendance['asOf']->format('l, F j, Y') }}</time>
         </div>
         <div class="admin-overview-actions">
-            <a class="admin-overview-button admin-overview-button--primary" href="{{ route($routePrefix.'.payments.create') }}">Record payment</a>
             <a class="admin-overview-button" href="{{ route($routePrefix.'.members.create') }}">Add member</a>
         </div>
     </header>

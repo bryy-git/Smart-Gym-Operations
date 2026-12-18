@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use App\Models\WalkInVisitor;
 
 class Attendance extends Model
 {
@@ -16,6 +17,7 @@ class Attendance extends Model
 
     protected $fillable = [
         'member_id',
+        'walk_in_id',
         'check_in_at',
         'check_out_at',
         'attendance_source',
@@ -38,4 +40,6 @@ class Attendance extends Model
     {
         return $this->hasMany(AttendanceCorrection::class, 'attendance_id', 'attendance_id');
     }
+
+    public function walkIn(): BelongsTo { return $this->belongsTo(WalkInVisitor::class, 'walk_in_id', 'walk_in_id'); }
 }

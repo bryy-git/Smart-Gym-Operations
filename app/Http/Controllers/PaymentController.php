@@ -2,11 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\ActivityLog;
-use App\Models\Member;
-use App\Models\Membership;
 use App\Models\Payment;
-use Closure;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -26,9 +22,18 @@ class PaymentController extends Controller
         $filters = $this->paymentFilters($request);
         $routePrefix = $this->routePrefix($request);
         $paymentQuery = $this->filteredPayments($filters);
+        $memberPaymentTotal = (float) (clone $paymentQuery)
+            ->reorder()
+            ->whereNotNull('membership_id')
+            ->sum('amount');
+        $walkInPaymentTotal = (float) (clone $paymentQuery)
+            ->reorder()
+            ->whereNotNull('walk_in_id')
+            ->sum('amount');
+        $totalPaymentTotal = (float) (clone $paymentQuery)->reorder()->sum('amount');
         $planCounts = $routePrefix === 'admin.' ? $this->planCounts($paymentQuery) : null;
         $payments = $paymentQuery
-            ->with('membership.member.user')
+            ->with(['membership.member.user', 'walkIn'])
             ->paginate(15)
             ->appends($request->query());
 
@@ -40,6 +45,9 @@ class PaymentController extends Controller
             'method' => $filters['method'] ?? '',
             'dateFrom' => $filters['date_from'] ?? '',
             'dateTo' => $filters['date_to'] ?? '',
+            'memberPaymentTotal' => $memberPaymentTotal,
+            'walkInPaymentTotal' => $walkInPaymentTotal,
+            'totalPaymentTotal' => $totalPaymentTotal,
         ]);
     }
 
@@ -64,13 +72,13 @@ class PaymentController extends Controller
         $rows = [];
 
         foreach ($this->filteredPayments($filters)->with('membership.member')->lazy() as $payment) {
-            $member = $payment->membership->member;
+            $member = $payment->membership?->member;
             $receivedAt = $payment->localPaymentDate();
             $rows[] = [
-                'member' => trim($member->first_name.' '.$member->last_name),
+                'member' => $member ? trim($member->first_name.' '.$member->last_name) : trim($payment->walkIn->first_name.' '.$payment->walkIn->last_name).' (Walk-in)',
                 'received_date' => $receivedAt->format('M j, Y'),
                 'received_time' => $receivedAt->format('g:i A'),
-                'plan' => $payment->membership->plan_name_snapshot,
+                'plan' => $payment->membership?->plan_name_snapshot ?? 'Walk-in day pass',
                 'method' => $payment->payment_method,
                 'reference' => $payment->reference_number,
                 'amount' => $payment->amount,
@@ -133,6 +141,11 @@ class PaymentController extends Controller
                                                 $users->whereRaw('LOWER(email) LIKE ?', [$pattern]);
                                             });
                                     });
+                            })
+                            ->orWhereHas('walkIn', function (Builder $walkIns) use ($pattern): void {
+                                $walkIns
+                                    ->whereRaw('LOWER(first_name) LIKE ?', [$pattern])
+                                    ->orWhereRaw('LOWER(last_name) LIKE ?', [$pattern]);
                             });
                     });
                 },
@@ -157,65 +170,12 @@ class PaymentController extends Controller
             ->orderByDesc('payment_id');
     }
 
-    public function create(Request $request): View
-    {
-        return view('payments.form', [
-            'routePrefix' => $this->routePrefix($request),
-            'memberships' => Membership::query()
-                ->with(['member.user'])
-                ->orderByDesc('start_date')
-                ->orderByDesc('membership_id')
-                ->get(),
-        ]);
-    }
-
-    public function store(Request $request): RedirectResponse
-    {
-        $validated = $request->validate([
-            'membership_id' => ['required', 'integer', Rule::exists('memberships', 'membership_id')],
-            'amount' => ['required', 'numeric', 'decimal:0,2', 'gt:0', 'max:99999999.99'],
-            'payment_method' => ['required', Rule::in(['Cash', 'GCash', 'Card', 'Other'])],
-            'reference_number' => ['nullable', 'string', 'max:150'],
-            'payment_date' => ['bail', 'required', 'date', function (string $attribute, string $value, Closure $fail): void {
-                if (Carbon::parse($value, Payment::DISPLAY_TIMEZONE)->isFuture()) {
-                    $fail('The payment date must be now or earlier.');
-                }
-            }],
-            'notes' => ['nullable', 'string', 'max:5000'],
-        ]);
-
-        $payment = DB::transaction(function () use ($request, $validated): Payment {
-            $payment = Payment::create([
-                'membership_id' => $validated['membership_id'],
-                'amount' => $validated['amount'],
-                'payment_method' => $validated['payment_method'],
-                'reference_number' => $validated['reference_number'] ?? null,
-                'payment_date' => Carbon::parse($validated['payment_date'], Payment::DISPLAY_TIMEZONE)->utc(),
-                'received_by' => $request->user()->user_id,
-                'notes' => $validated['notes'] ?? null,
-            ]);
-            $member = $payment->membership->member;
-            ActivityLog::record($request, 'Payment recorded', 'Payment', ActivityLog::details([
-                'Member' => trim($member->first_name.' '.$member->last_name),
-                'Amount paid' => '₱'.number_format((float) $payment->amount, 2),
-                'Method' => $payment->payment_method,
-                'Paid at' => ActivityLog::localTimestamp($payment->payment_date),
-                ...($payment->reference_number !== null ? ['Payment reference' => $payment->reference_number] : []),
-            ]), $payment);
-
-            return $payment;
-        });
-
-        return redirect()
-            ->route($this->routePrefix($request).'payments.show', $payment)
-            ->with('success', 'Payment recorded successfully.');
-    }
-
     public function show(Request $request, Payment $payment): View
     {
         $payment->load([
             'membership.member.user',
             'membership.plan',
+            'walkIn',
             'receiver',
         ]);
 
@@ -227,7 +187,7 @@ class PaymentController extends Controller
 
     public function receipt(Request $request, Payment $payment): View
     {
-        $payment->load(['membership.member.user', 'receiver']);
+        $payment->load(['membership.member.user', 'walkIn', 'receiver']);
 
         return view('payments.receipt', [
             'payment' => $payment,

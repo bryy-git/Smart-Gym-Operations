@@ -152,19 +152,19 @@
 
             <div class="receipt-sections">
                 <section aria-labelledby="receipt-member-title">
-                    <h2 id="receipt-member-title">Member details</h2>
+                    <h2 id="receipt-member-title">{{ $payment->membership ? 'Member details' : 'Walk-in visitor details' }}</h2>
                     <dl class="receipt-details">
                         <div>
-                            <dt>Member</dt>
-                            <dd>{{ $payment->membership->member->first_name }} {{ $payment->membership->member->last_name }}</dd>
+                            <dt>{{ $payment->membership ? 'Member' : 'Visitor' }}</dt>
+                            <dd>@if ($payment->membership){{ $payment->membership->member->first_name }} {{ $payment->membership->member->last_name }}@else{{ $payment->walkIn->first_name }} {{ $payment->walkIn->last_name }}@endif</dd>
                         </div>
                         <div>
-                            <dt>Email</dt>
-                            <dd>{{ $payment->membership->member->user->email }}</dd>
+                            <dt>{{ $payment->membership ? 'Email' : 'Address' }}</dt>
+                            <dd>{{ $payment->membership ? $payment->membership->member->user->email : $payment->walkIn->address }}</dd>
                         </div>
                         <div>
-                            <dt>Membership Plan</dt>
-                            <dd>{{ $payment->membership->plan_name_snapshot }}</dd>
+                            <dt>{{ $payment->membership ? 'Membership Plan' : 'Visit type' }}</dt>
+                            <dd>{{ $payment->membership?->plan_name_snapshot ?? 'One-day walk-in pass' }}</dd>
                         </div>
                     </dl>
                 </section>

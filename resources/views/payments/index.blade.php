@@ -8,10 +8,14 @@
     $formatDate = fn (string $date) => \Illuminate\Support\Carbon::parse($date)->format('M j, Y');
 @endphp
 <x-record-page title="Payments" description="Find recorded payments and review their details.">
+    <dl class="record-directory-summary payment-total-summary" aria-label="Payment totals">
+        <div><dt>Member payments</dt><dd class="record-money">&#8369;{{ number_format($memberPaymentTotal, 2) }}</dd></div>
+        <div><dt>Walk-in payments</dt><dd class="record-money">&#8369;{{ number_format($walkInPaymentTotal, 2) }}</dd></div>
+        <div><dt>Total payments</dt><dd class="record-money">&#8369;{{ number_format($totalPaymentTotal, 2) }}</dd></div>
+    </dl>
     <x-slot:actions>
         <div class="record-directory-actions">
             <button class="record-directory-button" type="button" aria-haspopup="dialog" aria-controls="payment-pdf-dialog" data-open-payment-pdf>Download PDF</button>
-            <a class="record-directory-button record-directory-primary" href="{{ route($routePrefix.'payments.create') }}">Record Payment</a>
         </div>
     </x-slot:actions>
     <dialog id="payment-pdf-dialog" class="record-directory-panel payment-pdf-dialog" aria-labelledby="payment-pdf-title" aria-describedby="payment-pdf-description">
@@ -110,11 +114,10 @@
         @foreach ($payments as $payment)
             <tr role="row">
                 <th scope="row" role="rowheader" class="record-directory-identity">
-                    <strong>{{ $payment->membership->member->first_name }} {{ $payment->membership->member->last_name }}</strong>
-                    <span>{{ $payment->membership->member->user->email }}</span>
+                    @if ($payment->membership)<strong>{{ $payment->membership->member->first_name }} {{ $payment->membership->member->last_name }}</strong><span>{{ $payment->membership->member->user->email }}</span><small>Member</small>@else<strong>{{ $payment->walkIn->first_name }} {{ $payment->walkIn->last_name }}</strong><span>{{ $payment->walkIn->address }}</span><small>Walk-in</small>@endif
                 </th>
                 <x-record-cell label="Received (PHT)"><time datetime="{{ $payment->payment_date->toIso8601String() }}">{{ $payment->localPaymentDate()->format('M j, Y g:i A') }}</time></x-record-cell>
-                <x-record-cell label="Membership">{{ $payment->membership->plan_name_snapshot }}</x-record-cell>
+                <x-record-cell label="Membership">{{ $payment->membership?->plan_name_snapshot ?? 'Walk-in day pass' }}</x-record-cell>
                 <x-record-cell label="Amount"><strong class="record-money">&#8369;{{ number_format((float) $payment->amount, 2) }}</strong></x-record-cell>
                 <x-record-cell label="Method">{{ $payment->payment_method }}</x-record-cell>
                 <x-record-cell label="Reference">{{ filled($payment->reference_number) ? $payment->reference_number : 'N/A' }}</x-record-cell>

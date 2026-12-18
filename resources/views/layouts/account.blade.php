@@ -5,11 +5,11 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="{{ request()->routeIs('login') || $showApplicationForm ? '#121212' : '#EEEEEE' }}">
+    <meta name="theme-color" content="{{ request()->routeIs('login', 'password.*') || $showApplicationForm ? '#121212' : '#EEEEEE' }}">
     <title>@yield('title', 'Account') | SmartGym Operations</title>
     @include('layouts.partials.app-assets')
 </head>
-<body @class(['auth-page' => request()->routeIs('login') || $showApplicationForm, 'application-page' => $showApplicationForm, 'member-area' => $showMemberNavigation, 'profile-page' => request()->routeIs('profile.*')])>
+<body @class(['auth-page' => request()->routeIs('login', 'password.*') || $showApplicationForm, 'application-page' => $showApplicationForm, 'member-area' => $showMemberNavigation, 'profile-page' => request()->routeIs('profile.*')])>
 @if ($showMemberNavigation)
     @include('layouts.partials.portal-header', ['audience' => 'Member', 'mobileNavigationId' => 'member-mobile-navigation'])
 @elseif (! request()->routeIs('login'))
@@ -63,8 +63,8 @@
         </aside>
         <div class="main-column">
 @endif
-<main class="{{ request()->routeIs('login', 'password.*', 'applications.*') ? 'auth-shell' : ($showMemberNavigation ? 'main-content member-shell' : 'member-shell') }}{{ request()->routeIs('login') ? ' auth-login-shell' : '' }}">
-    <div class="{{ request()->routeIs('login', 'password.*', 'applications.*') ? 'auth-card' : '' }}{{ request()->routeIs('login') ? ' auth-login-card' : '' }}">
+<main class="{{ request()->routeIs('login', 'password.*', 'applications.*') ? 'auth-shell' : ($showMemberNavigation ? 'main-content member-shell' : 'member-shell') }}{{ request()->routeIs('login', 'password.*') ? ' auth-login-shell' : '' }}">
+    <div class="{{ request()->routeIs('login', 'password.*', 'applications.*') ? 'auth-card' : '' }}{{ request()->routeIs('login', 'password.*') ? ' auth-login-card' : '' }}">
         @if (session('status'))
             <div class="status-message" role="status">{{ session('status') }}</div>
         @endif

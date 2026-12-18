@@ -14,6 +14,10 @@ Route::post('/logout', [AuthenticatedSessionController::class, 'destroy'])
     ->middleware('auth')
     ->name('logout');
 
+Route::get('/forgot-password', [PasswordResetController::class, 'requestForm'])->name('password.request');
+Route::post('/forgot-password', [PasswordResetController::class, 'sendLink'])
+    ->middleware('throttle:3,1,password-reset-email')
+    ->name('password.email');
 Route::get('/password/reset', [PasswordResetController::class, 'edit'])->name('password.reset');
 Route::put('/password/reset', [PasswordResetController::class, 'update'])
     ->middleware('throttle:6,1,password-reset')
@@ -21,6 +25,10 @@ Route::put('/password/reset', [PasswordResetController::class, 'update'])
 
 Route::middleware('guest')->controller(OnlineApplicationController::class)->group(function (): void {
     Route::get('/create-account', 'create')->name('applications.create');
+    Route::post('/create-account/verification-code', 'sendVerificationCode')
+        ->middleware('throttle:3,1,signup-verification-email')->name('applications.verification.send');
+    Route::post('/create-account/verify-email', 'verifyEmail')
+        ->middleware('throttle:6,1,signup-verification-check')->name('applications.verification.confirm');
     Route::post('/create-account', 'store')->middleware('throttle:5,1,application-submit')->name('applications.store');
 });
 

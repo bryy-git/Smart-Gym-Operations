@@ -52,12 +52,8 @@ Access to pages and actions is controlled by role-based authorization.
     role-specific dashboards.
 -   Authenticated users can update their profile and password through
     `/profile`.
--   Members can request a single-use password reset code at the front desk.
-    Admin or Staff issue the code from the member's profile after confirming
-    their identity. The member redeems it at `/password/reset`.
--   For Admin and Staff account recovery, a system operator can issue a code
-    with `php artisan accounts:team-reset-code account@example.com` and give it
-    directly to the verified account holder.
+-   Users who forget their password can request a time-limited reset link by
+    email from `/forgot-password`.
 -   Admin and Staff dashboards summarize attendance and current
     occupancy.
 -   The Member dashboard displays the signed-in member's visits,
@@ -65,11 +61,13 @@ Access to pages and actions is controlled by role-based authorization.
 
 ### Members and Memberships
 
--   Visitors can submit an account application at `/create-account` and ask
-    the gym front desk for an update.
+-   Visitors verify their email with a six-digit code that expires after ten
+    minutes before submitting an account application at `/create-account`.
+    They can ask the gym front desk for an application update.
 -   Admin and Staff review applications under **Members → Online applications**.
     Approval creates a Member login and profile. Pending applications expire
-    after 30 days. Registration and password recovery work without email delivery.
+    after 30 days. Signup verification and password recovery require a working
+    email transport.
 -   Admin and Staff can manage membership plans.
 -   Members can request membership purchases and renewals from active
     plans.
@@ -310,8 +308,8 @@ The current development configuration uses:
 With the `sync` queue, queued jobs run inline. With the `log` mailer,
 outgoing email content is written to the application log instead of
 being delivered to an external inbox. Configure a real mail transport
-and an appropriate queue worker before relying on external email
-delivery in production.
+before relying on signup verification, password recovery, or external
+email delivery in production.
 
 ## Running Tests
 

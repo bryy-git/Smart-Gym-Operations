@@ -1308,6 +1308,8 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
 .auth-login-form button[type="submit"]:active { transform: scale(.99); }
 .auth-login-form button[type="submit"]:disabled { cursor: wait; opacity: .7; transform: none; }
 .auth-login-form .auth-help { margin: .9rem 0 0; text-align: center; font-size: .86rem; }
+.auth-login-form .field .auth-help { margin: .45rem 0 0; text-align: left; font-size: .78rem; }
+.auth-login-form .field p.auth-forgot-password { display: block; width: 100%; margin: 2px 0 0; text-align: right; }
 .auth-login-form .auth-help a { color: #d7d7da; text-decoration-color: rgb(215 215 218 / 45%); text-underline-offset: .2em; transition: color .18s ease, text-decoration-color .18s ease; }
 .auth-login-form .auth-help a:hover { color: #fff; text-decoration-color: #fff; }
 .auth-login-form .field-error { color: #fca5a5; }

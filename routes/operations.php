@@ -40,8 +40,6 @@ foreach (['admin', 'staff'] as $audience) {
 
             Route::get('/payments', [PaymentController::class, 'index'])->name('payments.index');
             Route::get('/payments/download.pdf', [PaymentController::class, 'downloadPdf'])->name('payments.download-pdf');
-            Route::get('/payments/create', [PaymentController::class, 'create'])->name('payments.create');
-            Route::post('/payments', [PaymentController::class, 'store'])->name('payments.store');
             Route::get('/payments/{payment}/receipt', [PaymentController::class, 'receipt'])->whereNumber('payment')->name('payments.receipt');
             Route::get('/payments/{payment}', [PaymentController::class, 'show'])->whereNumber('payment')->name('payments.show');
 

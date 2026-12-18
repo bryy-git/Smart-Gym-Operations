@@ -18,6 +18,7 @@ class Payment extends Model
 
     protected $fillable = [
         'membership_id',
+        'walk_in_id',
         'amount',
         'payment_method',
         'reference_number',
@@ -43,6 +44,8 @@ class Payment extends Model
     {
         return $this->belongsTo(Membership::class, 'membership_id', 'membership_id');
     }
+
+    public function walkIn(): BelongsTo { return $this->belongsTo(WalkInVisitor::class, 'walk_in_id', 'walk_in_id'); }
 
     public function receiver(): BelongsTo
     {
