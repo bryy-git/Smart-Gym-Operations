@@ -309,12 +309,14 @@ class AuthenticationTest extends TestCase
     {
         Mail::fake();
         $this->makeUser('Member', 'existing@example.test');
-        $this->from('/create-account')->post('/create-account/verification-link', [
+        $this->followingRedirects()->from('/create-account')->post('/create-account/verification-link', [
             'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'Existing@example.test',
             'phone' => '555-0150', 'password' => 'Gympass1', 'password_confirmation' => 'Gympass1',
-        ])->assertRedirect('/create-account');
-
-        $this->get('/create-account')->assertOk()->assertSee('If this email can be used, a verification link was sent');
+        ])->assertOk()
+            ->assertSee('This email is already registered. Please log in or use a different email address.')
+            ->assertSee('name="first_name"', false)
+            ->assertSee('name="email"', false)
+            ->assertDontSee('If this email can be used, a verification link was sent');
         $this->assertDatabaseCount('online_applications', 0);
         Mail::assertNothingSent();
     }
@@ -409,6 +411,10 @@ class AuthenticationTest extends TestCase
             ->assertRedirect(route('applications.create'))
             ->assertSessionHasErrors('email');
         $this->assertDatabaseCount('online_applications', 0);
+        $this->get(route('applications.create'))->assertOk()
+            ->assertSee('name="first_name" value="Test"', false)
+            ->assertSee('That verification link expired or was already used.')
+            ->assertSee('Send a new verification link');
     }
 
     public function test_signup_verification_link_can_only_submit_once(): void
@@ -470,6 +476,15 @@ class AuthenticationTest extends TestCase
             'phone' => '555-0150', 'password' => 'Gympass1', 'password_confirmation' => 'Gympass1',
         ])
             ->assertRedirect(route('applications.create'));
+
+        $this->get(route('applications.create'))->assertOk()
+            ->assertSee('name="first_name" value="Test"', false)
+            ->assertSee('name="email" type="email" value="applicant@example.test"', false)
+            ->assertSee('A verification link was sent to')
+            ->assertSee('Update details and send a new link')
+            ->assertSee('Resend link to applicant@example.test')
+            ->assertDontSee('Gympass1')
+            ->assertDontSee('If this email can be used, a verification link was sent');
 
         $url = null;
         Mail::assertSent(SignupVerificationLink::class, function (SignupVerificationLink $mail) use (&$url): bool {

@@ -1426,6 +1426,21 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
 .application-form label { color: #f5f5f7; font-size: .875rem; }
 .application-form label span { color: #b6b7bc; font-weight: 400; }
 
+.application-form .signup-link-notice {
+    margin: .65rem 0 0;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: .88rem;
+    line-height: 1.5;
+}
+
+.application-form .signup-link-notice.success-message { color: #9ddbb2; }
+.application-form .signup-link-notice.warning-message { color: #f0c77a; }
+.signup-link-resend { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem 1rem; margin-top: .8rem; color: #b6b7bc; font-size: .88rem; }
+.signup-link-resend form { margin: 0; }
+.signup-link-resend .button.secondary { margin: 0; }
+
 /* Keep the signup verification step readable inside the dark account page. */
 .application-form > .card {
     border-color: #39393f;

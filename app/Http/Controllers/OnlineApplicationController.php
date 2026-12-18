@@ -35,11 +35,21 @@ class OnlineApplicationController extends Controller
                 Cache::store(config('auth.password_reset_cache_store'))
                     ->forget($this->verificationCacheKey($pendingEmail));
             }
-            $request->session()->forget(['signup_pending_email', 'signup_pending_application', 'signup_verified_email']);
+            $request->session()->forget(['signup_pending_email', 'signup_pending_application', 'signup_verified_email', 'signup_form_draft']);
         }
 
+        $pendingEmail = $request->session()->get('signup_pending_email');
+        $pendingRecord = is_string($pendingEmail)
+            ? Cache::store(config('auth.password_reset_cache_store'))->get($this->verificationCacheKey($pendingEmail))
+            : null;
+        $verificationLinkPending = is_array($pendingRecord)
+            && isset($pendingRecord['token_hash'], $pendingRecord['application'])
+            && is_array($pendingRecord['application']);
+
         return view('applications.create', [
-            'pendingEmail' => session('signup_pending_email'),
+            'pendingEmail' => $pendingEmail,
+            'verificationLinkPending' => $verificationLinkPending,
+            'applicationDraft' => $request->session()->get('signup_form_draft', $pendingRecord['application'] ?? []),
         ]);
     }
 
@@ -51,7 +61,9 @@ class OnlineApplicationController extends Controller
             $pendingApplication = Cache::store(config('auth.password_reset_cache_store'))
                 ->get($this->verificationCacheKey(mb_strtolower(trim($validated['email']))));
             if (! is_array($pendingApplication) || ! is_string($pendingEmail) || mb_strtolower($pendingEmail) !== mb_strtolower(trim($validated['email']))) {
-                return redirect()->route('applications.create', ['restart' => 1]);
+                return back()->withErrors([
+                    'email' => 'The verification link expired or is no longer valid. Re-enter your password and send a new link.',
+                ]);
             }
         } else {
             $validated = $request->validate([
@@ -70,9 +82,20 @@ class OnlineApplicationController extends Controller
         $email = mb_strtolower(trim($validated['email']));
         RateLimiter::clear('signup-verification-attempts:'.hash('sha256', $email.'|'.$request->ip()));
         $cache = Cache::store(config('auth.password_reset_cache_store'));
+        if ($this->emailInUse($email)) {
+            $cache->forget($this->verificationCacheKey($email));
+            $request->session()->forget(['signup_pending_email', 'signup_pending_application', 'signup_verified_email', 'signup_form_draft']);
+            $input = $request->boolean('resend')
+                ? [...Arr::only($pendingApplication['application'] ?? [], ['first_name', 'last_name', 'phone', 'date_of_birth']), 'email' => $email]
+                : $request->except(['_token', 'password', 'password_confirmation']);
+
+            return back()->withInput($input)->withErrors([
+                'email' => 'This email is already registered. Please log in or use a different email address.',
+            ]);
+        }
+
         if (! $request->boolean('resend')) {
             $request->session()->forget(['signup_verified_email', 'signup_pending_application']);
-            $request->session()->put('signup_pending_email', $email);
             $application = [
                 ...Arr::only($validated, ['first_name', 'last_name', 'phone', 'date_of_birth']),
                 'password_hash' => Hash::make($validated['password']),
@@ -80,29 +103,28 @@ class OnlineApplicationController extends Controller
         } else {
             $application = $pendingApplication['application'] ?? null;
         }
+        $request->session()->put('signup_pending_email', $email);
+        $formInput = [...Arr::only($application, ['first_name', 'last_name', 'phone', 'date_of_birth']), 'email' => $email];
+        $request->session()->put('signup_form_draft', $formInput);
 
-        if (! $this->emailInUse($email)) {
-            $token = Str::random(64);
-            $cache->put($this->verificationCacheKey($email), [
-                'token_hash' => hash('sha256', $token),
-                'application' => $application,
-            ], now()->addMinutes(self::VERIFICATION_TTL_MINUTES));
+        $token = Str::random(64);
+        $cache->put($this->verificationCacheKey($email), [
+            'token_hash' => hash('sha256', $token),
+            'application' => $application,
+        ], now()->addMinutes(self::VERIFICATION_TTL_MINUTES));
 
-            try {
-                $url = route('applications.verification.confirm', ['email' => $email, 'token' => $token]);
-                Mail::to($email)->send(new \App\Mail\SignupVerificationLink($url));
-            } catch (\Throwable $exception) {
-                $cache->forget($this->verificationCacheKey($email));
-                $request->session()->forget(['signup_pending_email', 'signup_pending_application']);
-                report($exception);
+        try {
+            $url = route('applications.verification.confirm', ['email' => $email, 'token' => $token]);
+            Mail::to($email)->send(new \App\Mail\SignupVerificationLink($url));
+        } catch (\Throwable $exception) {
+            $cache->forget($this->verificationCacheKey($email));
+            $request->session()->forget(['signup_pending_email', 'signup_pending_application']);
+            report($exception);
 
-                return back()->withInput()->withErrors(['email' => 'The verification email could not be sent. Please try again later.']);
-            }
+            return back()->withInput()->withErrors(['email' => 'The verification email could not be sent. Please try again later.']);
         }
 
-        return redirect()->route('applications.create')->with(
-            'status', 'If this email can be used, a verification link has been sent. The link expires in 10 minutes.',
-        );
+        return redirect()->route('applications.create')->withInput($formInput);
     }
 
     public function showEmailVerification(Request $request): Response|RedirectResponse
