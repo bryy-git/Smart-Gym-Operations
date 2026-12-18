@@ -1190,21 +1190,21 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
 .auth-page .validation-summary li { color: #fecaca; }
 .pending-approval-dialog {
     width: min(100% - 2rem, 27rem);
-    border: 1px solid rgb(125 211 252 / 35%);
+    border: 1px solid rgb(245 245 247 / 20%);
     border-radius: 1.4rem;
     padding: clamp(1.5rem, 6vw, 2rem);
-    background: radial-gradient(ellipse at 50% -20%, rgb(14 116 144 / 23%), transparent 65%), #1b1b21;
+    background: radial-gradient(ellipse at 50% -20%, rgb(245 245 247 / 8%), transparent 65%), #1b1b21;
     color: #f5f5f7;
     text-align: center;
     box-shadow: 0 28px 90px rgb(0 0 0 / 55%);
 }
 .pending-approval-dialog[open] { animation: pending-dialog-enter .28s cubic-bezier(.2, .7, .2, 1) both; }
 .pending-approval-dialog::backdrop { background: rgb(0 0 0 / 72%); backdrop-filter: blur(5px); animation: pending-backdrop-enter .2s ease-out both; }
-.pending-approval-dialog__icon { display:grid; width:3rem; height:3rem; place-items:center; margin:0 auto 1rem; border:1px solid rgb(125 211 252 / 28%); border-radius:50%; background:rgb(56 189 248 / 12%); color:#7dd3fc; font-size:1.35rem; box-shadow:0 0 2rem rgb(14 165 233 / 12%); }
+.pending-approval-dialog__icon { display:grid; width:3rem; height:3rem; place-items:center; margin:0 auto 1rem; border:1px solid rgb(245 245 247 / 20%); border-radius:50%; background:rgb(245 245 247 / 8%); color:#f5f5f7; font-size:1.35rem; }
 .pending-approval-dialog h2 { margin:0 0 .55rem; font-size:1.25rem; letter-spacing:-.02em; }
 .pending-approval-dialog p { margin:0; color:#c7c7ce; line-height:1.65; }
-.pending-approval-dialog .button { min-width:8rem; min-height:2.8rem; margin-top:1.35rem; border:1px solid #7dd3fc; border-radius:.7rem; background:#7dd3fc; color:#101820; font-weight:750; box-shadow:0 8px 24px rgb(14 165 233 / 18%); transition:transform .16s ease, background .16s ease, box-shadow .16s ease; }
-.pending-approval-dialog .button:hover { transform:translateY(-1px); border-color:#bae6fd; background:#bae6fd; color:#101820; box-shadow:0 10px 28px rgb(14 165 233 / 26%); }
+.pending-approval-dialog .button { min-width:8rem; min-height:2.8rem; margin-top:1.35rem; border:1px solid #f5f5f7; border-radius:.7rem; background:#f5f5f7; color:#171719; font-weight:750; box-shadow:0 8px 24px rgb(0 0 0 / 22%); transition:transform .16s ease, background .16s ease, box-shadow .16s ease; }
+.pending-approval-dialog .button:hover { transform:translateY(-1px); border-color:#d4d4d8; background:#d4d4d8; color:#171719; box-shadow:0 10px 28px rgb(0 0 0 / 30%); }
 .pending-approval-dialog .button:focus-visible { outline:3px solid #f5f5f7; outline-offset:3px; }
 @keyframes pending-dialog-enter { from { opacity:0; transform:translateY(14px) scale(.96); } to { opacity:1; transform:translateY(0) scale(1); } }
 @keyframes pending-backdrop-enter { from { opacity:0; } to { opacity:1; } }
@@ -1484,13 +1484,13 @@ article + article { border-top: var(--border-width) solid var(--color-border-tab
 }
 .signup-link-resend .button.secondary:hover {
     transform: translateY(-1px);
-    border-color: #7dd3fc;
-    background: #164e63;
+    border-color: #b6b7bc;
+    background: #45454d;
     color: #fff;
-    box-shadow: 0 7px 20px rgb(8 145 178 / 24%);
+    box-shadow: 0 7px 20px rgb(0 0 0 / 30%);
 }
-.signup-link-resend .button.secondary:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 3px; }
-.signup-link-resend .button.secondary:active { transform: translateY(0); background: #155e75; }
+.signup-link-resend .button.secondary:focus-visible { outline: 3px solid #f5f5f7; outline-offset: 3px; }
+.signup-link-resend .button.secondary:active { transform: translateY(0); background: #39393f; }
 
 /* Keep the signup verification step readable inside the dark account page. */
 .application-form > .card {
