@@ -29,7 +29,6 @@ Route::middleware('guest')->controller(OnlineApplicationController::class)->grou
         ->middleware('throttle:3,1,signup-verification-email')->name('applications.verification.send');
     Route::post('/create-account/verify-email', 'verifyEmail')
         ->middleware('throttle:6,1,signup-verification-check')->name('applications.verification.confirm');
-    Route::post('/create-account', 'store')->middleware('throttle:5,1,application-submit')->name('applications.store');
 });
 
 Route::middleware(['auth', 'active.account'])->group(function (): void {

@@ -61,8 +61,9 @@ Access to pages and actions is controlled by role-based authorization.
 
 ### Members and Memberships
 
--   Visitors verify their email with a six-digit code that expires after ten
-    minutes before submitting an account application at `/create-account`.
+-   Visitors complete their member details and verify their email with a
+    six-digit code that expires after ten minutes to submit an account
+    application at `/create-account`.
     They can ask the gym front desk for an application update.
 -   Admin and Staff review applications under **Members → Online applications**.
     Approval creates a Member login and profile. Pending applications expire

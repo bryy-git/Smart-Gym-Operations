@@ -58,9 +58,9 @@ The system opens the dashboard assigned to the account role.
 
 Before submitting an online application:
 
-1. Enter the email address to use for the account and request a verification code.
-2. Enter the six-digit code sent to that email. The code expires after 10 minutes.
-3. Complete the member application and submit it for Staff or Admin review.
+1. Complete the member application form with your name, contact details, email, and password.
+2. Continue to email verification and enter the six-digit code sent to that email. The code expires after 10 minutes.
+3. Verifying your email submits the application for Staff or Admin review.
 4. The account is created after the application is approved.
 
 ### Password recovery

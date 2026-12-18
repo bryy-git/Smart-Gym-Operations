@@ -25,21 +25,50 @@ class OnlineApplicationController extends Controller
 {
     private const VERIFICATION_TTL_MINUTES = 10;
 
-    public function create(): View
+    public function create(Request $request): View
     {
+        if ($request->boolean('restart')) {
+            $request->session()->forget(['signup_pending_email', 'signup_pending_application', 'signup_verified_email']);
+        }
+
         return view('applications.create', [
             'pendingEmail' => session('signup_pending_email'),
-            'verifiedEmail' => session('signup_verified_email'),
         ]);
     }
 
     public function sendVerificationCode(Request $request): RedirectResponse
     {
-        $validated = $request->validate(['email' => ['required', 'email', 'max:190']]);
+        if ($request->boolean('resend')) {
+            $validated = $request->validate(['email' => ['required', 'email', 'max:190']]);
+            $pendingApplication = $request->session()->get('signup_pending_application');
+            $pendingEmail = $request->session()->get('signup_pending_email');
+            if (! is_array($pendingApplication) || ! is_string($pendingEmail) || mb_strtolower($pendingEmail) !== mb_strtolower(trim($validated['email']))) {
+                return redirect()->route('applications.create', ['restart' => 1]);
+            }
+        } else {
+            $validated = $request->validate([
+                'first_name' => ['required', 'string', 'max:100'],
+                'last_name' => ['required', 'string', 'max:100'],
+                'phone' => ['required', 'string', 'max:30'],
+                'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
+                'email' => ['required', 'email', 'max:190'],
+                'password' => ['bail', 'required', 'string', Password::default(), 'confirmed', 'max:72', function ($attribute, $value, $fail): void {
+                    if (strlen($value) > 72) {
+                        $fail('The password is too long. Use a shorter password.');
+                    }
+                }],
+            ]);
+        }
         $email = mb_strtolower(trim($validated['email']));
         RateLimiter::clear('signup-verification-attempts:'.hash('sha256', $email.'|'.$request->ip()));
-        $request->session()->forget('signup_verified_email');
-        $request->session()->put('signup_pending_email', $email);
+        if (! $request->boolean('resend')) {
+            $request->session()->forget(['signup_verified_email', 'signup_pending_application']);
+            $request->session()->put('signup_pending_email', $email);
+            $request->session()->put('signup_pending_application', [
+                ...Arr::only($validated, ['first_name', 'last_name', 'phone', 'date_of_birth']),
+                'password_hash' => Hash::make($validated['password']),
+            ]);
+        }
 
         if (! $this->emailInUse($email)) {
             $code = (string) random_int(100000, 999999);
@@ -53,7 +82,7 @@ class OnlineApplicationController extends Controller
                 Mail::to($email)->send(new \App\Mail\SignupVerificationCode($code));
             } catch (\Throwable $exception) {
                 Cache::store(config('auth.password_reset_cache_store'))->forget($this->verificationCacheKey($email));
-                $request->session()->forget('signup_pending_email');
+                $request->session()->forget(['signup_pending_email', 'signup_pending_application']);
                 report($exception);
 
                 return back()->withInput()->withErrors(['email' => 'The verification email could not be sent. Please try again later.']);
@@ -65,7 +94,7 @@ class OnlineApplicationController extends Controller
         );
     }
 
-    public function verifyEmail(Request $request): RedirectResponse
+    public function verifyEmail(Request $request, NotificationService $notifications): RedirectResponse
     {
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:190'],
@@ -79,6 +108,7 @@ class OnlineApplicationController extends Controller
             ]);
         }
         $pendingEmail = $request->session()->get('signup_pending_email');
+        $pendingApplication = $request->session()->get('signup_pending_application');
         $cache = Cache::store(config('auth.password_reset_cache_store'));
         $key = $this->verificationCacheKey($email);
         $storedHash = $cache->get($key);
@@ -86,6 +116,7 @@ class OnlineApplicationController extends Controller
         if (
             ! is_string($pendingEmail)
             || ! hash_equals($pendingEmail, $email)
+            || ! is_array($pendingApplication)
             || ! is_string($storedHash)
             || ! hash_equals($storedHash, hash('sha256', $validated['verification_code']))
             || $this->emailInUse($email)
@@ -97,35 +128,15 @@ class OnlineApplicationController extends Controller
             ]);
         }
 
+        $response = $this->createApplication($request, $notifications, $pendingApplication, $email);
         $cache->forget($key);
         RateLimiter::clear($attemptKey);
-        $request->session()->forget('signup_pending_email');
-        $request->session()->put('signup_verified_email', $email);
 
-        return redirect()->route('applications.create')->with('status', 'Email verified. Complete the application form to continue.');
+        return $response;
     }
 
-    public function store(Request $request, NotificationService $notifications): RedirectResponse
+    private function createApplication(Request $request, NotificationService $notifications, array $applicationData, string $email): RedirectResponse
     {
-        $validated = $request->validate([
-            'first_name' => ['required', 'string', 'max:100'],
-            'last_name' => ['required', 'string', 'max:100'],
-            'phone' => ['required', 'string', 'max:30'],
-            'date_of_birth' => ['nullable', 'date', 'before_or_equal:today'],
-            'password' => ['bail', 'required', 'string', Password::default(), 'confirmed', 'max:72', function ($attribute, $value, $fail): void {
-                if (strlen($value) > 72) {
-                    $fail('The password is too long. Use a shorter password.');
-                }
-            }],
-        ]);
-
-        $email = $request->session()->get('signup_verified_email');
-        if (! is_string($email)) {
-            throw ValidationException::withMessages([
-                'email' => 'Verify your email before submitting an application.',
-            ]);
-        }
-
         if ($this->emailInUse($email)) {
             throw ValidationException::withMessages([
                 'email' => 'This email is already in use. Log in with your existing account or verify a different email.',
@@ -134,9 +145,8 @@ class OnlineApplicationController extends Controller
 
         $submittedAt = now();
         $applicationData = [
-            ...Arr::only($validated, ['first_name', 'last_name', 'phone', 'date_of_birth']),
+            ...$applicationData,
             'email' => $email,
-            'password_hash' => Hash::make($validated['password']),
             'email_verification_status' => 'Verified',
             'application_status' => 'Pending',
             'submitted_at' => $submittedAt,
@@ -146,7 +156,7 @@ class OnlineApplicationController extends Controller
         DB::transaction(function () use ($applicationData, $notifications): void {
             $notifications->notifyAdminsOfApplication(OnlineApplication::create($applicationData));
         }, 3);
-        $request->session()->forget(['signup_verified_email', 'signup_pending_email']);
+        $request->session()->forget(['signup_verified_email', 'signup_pending_email', 'signup_pending_application']);
 
         return redirect()->route('login')->with(
             'status',
